@@ -1259,6 +1259,21 @@ SlashCmdList.DSASSISTANT = function(input)
     pcall(scanGuildSkills)
     local ok, text = pcall(buildProbe)
     showWindow("probe", ok and text or ("PROBE FAILED: " .. tostring(text)))
+  elseif cmd == "scan" then
+    local T = C_TradeSkillUI
+    if not T then say("No C_TradeSkillUI on this client.") return end
+    local ids = T.GetAllRecipeIDs and T.GetAllRecipeIDs() or {}
+    local learned, firstErr = 0, nil
+    for _, id in ipairs(ids) do
+      local ok, r = pcall(T.GetRecipeInfo, id)
+      if ok and r and r.learned then learned = learned + 1 elseif not ok then firstErr = firstErr or tostring(r) end
+    end
+    local info = (T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()) or {}
+    local isG = T.IsTradeSkillGuild and T.IsTradeSkillGuild()
+    local lk = linkedOwner and linkedOwner()
+    say("Profession window: " .. tostring(info.professionName) .. " / parent " .. tostring(info.parentProfessionName) .. ", " .. #ids .. " recipes listed, " .. learned .. " learned, guild view " .. tostring(isG) .. ", linked " .. tostring(lk) .. (firstErr and (", error: " .. firstErr) or ""))
+    pcall(scanTradeSkill)
+    for name, info2 in pairs(DB.profiles[me] and DB.profiles[me].profs or {}) do say("saved: " .. name .. " " .. #(info2.recipes or {}) .. " recipes") end
   elseif cmd == "who" then
     local rank = known[me]
     say("You are " .. tostring(me) .. ", guild rank index " .. tostring(rank) .. (iAmOfficer() and " (officer: you collect members' data)." or " (NOT an officer: you only share your own data; officers are rank index " .. OFFICER_RANK .. " or lower)."))
