@@ -204,7 +204,7 @@ local function NewList(parent)
       r.hl:SetBlendMode("ADD")
       r.hl:SetAllPoints()
       r.fs = {}
-      r:SetScript("OnEnter", function(s) if s.tipLines then tip(s, s.tipLines) end end)
+      r:SetScript("OnEnter", function(s) if s.tipFn then pcall(s.tipFn, s) elseif s.tipLines then tip(s, s.tipLines) end end)
       r:SetScript("OnLeave", untip)
       r:SetScript("OnClick", function(s) if s.onClick then s.onClick() end end)
       self.rows[self.n] = r
@@ -222,8 +222,43 @@ local function NewList(parent)
     r:SetPoint("TOPRIGHT", self.child, "TOPRIGHT", 0, -self.y)
     r.onClick = opts.click
     r.tipLines = opts.tip
-    r:EnableMouse(opts.click ~= nil or opts.tip ~= nil)
-    r.hl:SetShown(opts.click ~= nil)
+    r.tipFn = opts.tipFn
+    r:EnableMouse(opts.click ~= nil or opts.tip ~= nil or opts.tipFn ~= nil)
+    r.hl:SetShown(opts.click ~= nil or opts.tipFn ~= nil)
+    if opts.icon then
+      if not r.icon then
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(34, 34)
+        r.icon:SetPoint("LEFT", r, "LEFT", 8, 0)
+        r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        r.iconBd = r:CreateTexture(nil, "OVERLAY")
+        r.iconBd:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+        r.iconBd:SetBlendMode("ADD")
+        r.iconBd:SetSize(62, 62)
+        r.iconBd:SetPoint("CENTER", r.icon, "CENTER")
+        r.iconBd:SetAlpha(0.35)
+      end
+      r.icon:SetTexture(opts.icon)
+      r.icon:Show()
+      r.iconBd:Show()
+    elseif r.icon then
+      r.icon:Hide()
+      r.iconBd:Hide()
+    end
+    if opts.btn then
+      if not r.btn then
+        r.btn = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+        r.btn:SetSize(104, 22)
+        r.btn:SetPoint("RIGHT", r, "RIGHT", -8, 0)
+        r.btn:SetScript("OnClick", function(b) if b.fn then b.fn(b) end end)
+      end
+      r.btn:SetText(opts.btn.text)
+      r.btn.fn = opts.btn.fn
+      if opts.btn.enabled == false then r.btn:Disable() else r.btn:Enable() end
+      r.btn:Show()
+    elseif r.btn then
+      r.btn:Hide()
+    end
     if opts.bg then
       setColor(r.bg, opts.bg, opts.bgA or 1)
     elseif self.n % 2 == 0 then
@@ -240,7 +275,7 @@ local function NewList(parent)
       end
       fs:SetFontObject(_G[c.font or "GameFontHighlightSmall"] or GameFontHighlightSmall)
       fs:ClearAllPoints()
-      if c.right then fs:SetPoint("RIGHT", r, "RIGHT", -c.right, 0) else fs:SetPoint("LEFT", r, "LEFT", c.x or 6, 0) end
+      if c.right then fs:SetPoint("RIGHT", r, "RIGHT", -c.right, 0) else fs:SetPoint("LEFT", r, "LEFT", c.x or 6, c.y or 0) end
       fs:SetWidth(c.w or 200)
       fs:SetJustifyH(c.j or "LEFT")
       fs:SetText(c.t or "")
@@ -254,8 +289,8 @@ local function NewList(parent)
         r.subfs:SetWordWrap(false)
       end
       r.subfs:ClearAllPoints()
-      r.subfs:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 8, 4)
-      r.subfs:SetWidth(700)
+      r.subfs:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", opts.subX or 8, 5)
+      r.subfs:SetWidth(opts.subW or 700)
       r.subfs:SetText(opts.sub)
       r.subfs:Show()
     elseif r.subfs then
@@ -721,7 +756,7 @@ local function buildIndex()
         if name then
           local key = pname .. "\1" .. name
           local e = idx[key]
-          if not e then e = { name = name, prof = pname, who = {} } idx[key] = e end
+          if not e then e = { name = name, prof = pname, who = {}, id = type(id) == "number" and id or nil } idx[key] = e end
           e.who[#e.who + 1] = { name = who, class = p.class, skill = info.skill or 0 }
         end
       end
@@ -731,6 +766,58 @@ local function buildIndex()
   return idx
 end
 
+local craftProf
+
+local function whisperCrafter(name, recipeName)
+  if not name then return end
+  local msg = "Hi! Could you craft " .. recipeName .. " for me? Happy to bring the materials."
+  local ok = pcall(function()
+    local eb = ChatEdit_ChooseBoxForSend and ChatEdit_ChooseBoxForSend()
+    if not eb then error("no chat box") end
+    ChatEdit_ActivateChat(eb)
+    eb:SetAttribute("chatType", "WHISPER")
+    eb:SetAttribute("tellTarget", name)
+    if ChatEdit_UpdateHeader then ChatEdit_UpdateHeader(eb) end
+    eb:SetText(msg)
+  end)
+  if not ok then whisper(name) end
+end
+
+local function onlineCrafters(e)
+  local out = {}
+  for _, w in ipairs(e.who) do if A().online()[w.name] then out[#out + 1] = w end end
+  return out
+end
+
+local function recipeTip(e)
+  return function(owner)
+    local ri = A().recipeInfo(e.id) or {}
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    local shown
+    if ri.item and GameTooltip.SetItemByID then shown = pcall(GameTooltip.SetItemByID, GameTooltip, ri.item) end
+    if not shown and ri.item and GameTooltip.SetHyperlink then shown = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. ri.item) end
+    if not shown and e.id and GameTooltip.SetHyperlink then shown = pcall(GameTooltip.SetHyperlink, GameTooltip, "spell:" .. e.id) end
+    if not shown then GameTooltip:SetText(e.name, 1, 1, 1) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(e.prof .. " recipe", 1, 0.82, 0)
+    if #ri.mats > 0 then
+      GameTooltip:AddLine("Materials", 1, 0.82, 0)
+      for _, m in ipairs(ri.mats) do
+        local nm = A().itemName(m[1]) or ("item " .. m[1])
+        local ic = A().itemIcon(m[1])
+        GameTooltip:AddLine((ic and ("|T" .. ic .. ":14|t ") or "") .. m[2] .. " x " .. nm, 1, 1, 1)
+      end
+    else
+      GameTooltip:AddLine("Materials show once someone who knows this recipe has opened it on this computer.", 0.6, 0.6, 0.6, true)
+    end
+    GameTooltip:AddLine(" ")
+    local names = {}
+    for _, w in ipairs(e.who) do names[#names + 1] = (A().online()[w.name] and "|cff40ff40" or "|cffaaaaaa") .. w.name .. "|r" end
+    GameTooltip:AddLine("Crafters: " .. table.concat(names, ", "), 1, 1, 1, true)
+    GameTooltip:Show()
+  end
+end
+
 TAB.crafters = {
   label = "Crafters",
   icon = "crafters",
@@ -738,17 +825,26 @@ TAB.crafters = {
   build = function(content)
     local top = mkTop(content, 34)
     local search = CreateFrame("EditBox", nil, top, "InputBoxTemplate")
-    search:SetSize(260, 22)
-    search:SetPoint("TOPLEFT", 8, -6)
+    search:SetSize(230, 22)
+    search:SetPoint("TOPLEFT", 14, -6)
     search:SetAutoFocus(false)
     local sl = label(top, "GameFontNormalSmall")
     sl:SetPoint("LEFT", search, "RIGHT", 8, 0)
-    sl:SetText("type a recipe, like  flask  or  mooncloth")
+    sl:SetText("search recipes, like  flask  or  mooncloth")
     search:SetScript("OnTextChanged", function(self, user)
       if user then craftSearch = (self:GetText() or ""):lower() UI.Refresh(true) end
     end)
     search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    local onlineOnly = false
+    local cb = CreateFrame("CheckButton", nil, top, "UICheckButtonTemplate")
+    cb:SetSize(24, 24)
+    cb:SetPoint("RIGHT", top, "RIGHT", -150, 0)
+    cb:SetScript("OnClick", function(self) onlineOnly = self:GetChecked() and true or false UI.Refresh(true) end)
+    local cbl = label(top, "GameFontNormalSmall")
+    cbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+    cbl:SetText("crafter online now")
     local L = mkList(content, 38)
+
     local function whoText(list)
       table.sort(list, function(a, b)
         local ao, bo = A().online()[a.name] and 1 or 0, A().online()[b.name] and 1 or 0
@@ -757,31 +853,68 @@ TAB.crafters = {
       end)
       local out = {}
       for i, w in ipairs(list) do
-        if i > 6 then out[#out + 1] = GREY .. "+" .. (#list - 6) .. " more|r" break end
+        if i > 5 then out[#out + 1] = GREY .. "+" .. (#list - 5) .. " more|r" break end
         out[#out + 1] = (A().online()[w.name] and (OK_ICON .. " ") or "") .. cname(w.name, w.class)
       end
       return table.concat(out, "   ")
     end
+
+    local function askMenu(owner, e)
+      local on = onlineCrafters(e)
+      if #on == 0 then flash("Nobody who crafts " .. e.name .. " is online right now.", true) return end
+      if #on == 1 or not (MenuUtil and MenuUtil.CreateContextMenu) then whisperCrafter(on[1].name, e.name) return end
+      MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle("Whisper a crafter of " .. e.name)
+        for _, w in ipairs(on) do
+          root:CreateButton(w.name .. "  (" .. w.skill .. ")", function() whisperCrafter(w.name, e.name) end)
+        end
+      end)
+    end
+
+    local function recipeRow(e)
+      local ri = A().recipeInfo(e.id) or {}
+      local on = onlineCrafters(e)
+      L:Row(48, {
+        { x = 52, w = 360, t = WHITET .. e.name .. "|r", font = "GameFontNormal", y = 8 },
+        { x = 420, w = 150, t = GREY .. e.prof .. "|r", j = "RIGHT" },
+      }, {
+        icon = ri.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+        sub = whoText(e.who), subX = 52, subW = 520,
+        tipFn = recipeTip(e),
+        btn = { text = (#on > 0) and ("Whisper (" .. #on .. ")") or "Offline", enabled = #on > 0, fn = function(b) askMenu(b, e) end },
+      })
+    end
+
+    local function collect()
+      local idx = buildIndex()
+      local list = {}
+      for _, e in pairs(idx) do
+        local keep = true
+        if craftProf and e.prof ~= craftProf then keep = false end
+        if keep and craftSearch and #craftSearch >= 2 and not e.name:lower():find(craftSearch, 1, true) then keep = false end
+        if keep and onlineOnly and #onlineCrafters(e) == 0 then keep = false end
+        if keep then list[#list + 1] = e end
+      end
+      table.sort(list, function(a, b) if a.prof ~= b.prof then return a.prof < b.prof end return a.name < b.name end)
+      return list
+    end
+
     return {
       Refresh = function()
         local api, db = A(), DB()
         L:Reset()
-        if craftSearch and #craftSearch >= 2 then
-          local idx = buildIndex()
-          local hits = {}
-          for _, e in pairs(idx) do
-            if e.name:lower():find(craftSearch, 1, true) then hits[#hits + 1] = e end
+        local searching = craftSearch and #craftSearch >= 2
+        if searching or craftProf or onlineOnly then
+          if craftProf then
+            local r = L:Row(26, { { x = 8, w = 400, t = acc("<  All professions") .. "   " .. GREY .. "(" .. craftProf .. ")|r", font = "GameFontNormal" } }, { click = function() craftProf = nil UI.Refresh(true) end })
           end
-          table.sort(hits, function(a, b) return a.name < b.name end)
-          L:Header(#hits .. " recipes match", #hits > 80 and "showing the first 80" or nil)
+          local hits = collect()
+          L:Header(#hits .. " recipes", #hits > 60 and "showing the first 60. Search to narrow it down." or "hover for stats and materials")
           for i, e in ipairs(hits) do
-            if i > 80 then break end
-            L:Row(40, {
-              { x = 8, w = 340, t = WHITET .. e.name .. "|r", font = "GameFontHighlight" },
-              { x = 350, w = 360, t = GREY .. e.prof .. "|r", j = "RIGHT" },
-            }, { sub = whoText(e.who) })
+            if i > 60 then break end
+            recipeRow(e)
           end
-          if #hits == 0 then L:Note(GREY .. "No known crafter for that yet. Only members who have shared their recipes can show up here.|r") end
+          if #hits == 0 then L:Note(GREY .. "Nothing found. Only members who have shared their recipes can show up here.|r") end
         else
           local byProf, order = {}, {}
           for who, p in pairs(db.profiles) do
@@ -797,12 +930,12 @@ TAB.crafters = {
             L:Header("No recipes shared yet")
             L:Note("Members share their recipes by opening each profession window once.")
           else
-            L:Header("Who crafts what", "type above to look up one recipe")
+            L:Header("Who crafts what", "click a profession to browse its recipes")
             for _, pname in ipairs(order) do
-              L:Row(40, {
-                { x = 8, w = 160, t = acc(pname), font = "GameFontNormal" },
-                { x = 170, w = 540, t = GREY .. #byProf[pname] .. " crafters|r", j = "RIGHT" },
-              }, { sub = whoText(byProf[pname]) })
+              L:Row(44, {
+                { x = 10, w = 200, t = acc(pname), font = "GameFontNormal" },
+                { x = 300, w = 410, t = GREY .. #byProf[pname] .. " crafters|r", j = "RIGHT" },
+              }, { sub = whoText(byProf[pname]), click = function() craftProf = pname UI.Refresh(true) end })
             end
           end
         end
@@ -931,7 +1064,7 @@ TAB.sync = {
     boxFrame:SetBackdrop({ bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
     boxFrame:SetBackdropColor(0, 0, 0, 0.55)
     boxFrame:SetBackdropBorderColor(0.75, 0.75, 0.75, 1)
-    boxFrame:SetFrameLevel(math.max(0, sf:GetFrameLevel() - 1))
+    boxFrame:SetFrameLevel(math.max(0, (sf:GetFrameLevel() or 1) - 1))
 
     local act = button(content, "Select all", 190, function()
       local api = A()

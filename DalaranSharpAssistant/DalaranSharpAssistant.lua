@@ -177,6 +177,72 @@ local function mySkillLines()
   return map
 end
 
+-- What a recipe makes, its icon and its materials. Read from the game when the profession window
+-- is open and kept in DB.recipeCache so it still shows for recipes you cannot open yourself.
+local function itemName(itemID)
+  if not itemID then return nil end
+  DB.itemNames = DB.itemNames or {}
+  local n = DB.itemNames[itemID]
+  if n then return n end
+  if C_Item and C_Item.GetItemNameByID then n = try(C_Item.GetItemNameByID, itemID) end
+  if not n and C_Item and C_Item.GetItemInfo then n = try(C_Item.GetItemInfo, itemID) end
+  if not n and GetItemInfo then n = try(GetItemInfo, itemID) end
+  if n and not secret(n) and n ~= "" then DB.itemNames[itemID] = clean(n) return DB.itemNames[itemID] end
+end
+
+local function itemIcon(itemID)
+  if not itemID then return nil end
+  local ic
+  if C_Item and C_Item.GetItemIconByID then ic = try(C_Item.GetItemIconByID, itemID) end
+  if not ic and GetItemIcon then ic = try(GetItemIcon, itemID) end
+  return ic
+end
+
+local function cacheRecipe(id, r)
+  local T = C_TradeSkillUI
+  if not T or type(id) ~= "number" then return end
+  DB.recipeCache = DB.recipeCache or {}
+  local c = DB.recipeCache[id]
+  if c and c.done then return c end
+  c = c or {}
+  if r and r.icon and not secret(r.icon) then c.ic = r.icon end
+  if T.GetRecipeOutputItemData then
+    local out = try(T.GetRecipeOutputItemData, id)
+    if type(out) == "table" and tonumber(out.itemID) then c.i = tonumber(out.itemID) end
+  end
+  if T.GetRecipeSchematic then
+    local sch = try(T.GetRecipeSchematic, id, false)
+    if type(sch) == "table" then
+      if not c.i and tonumber(sch.outputItemID) then c.i = tonumber(sch.outputItemID) end
+      local mats = {}
+      for _, slot in ipairs(sch.reagentSlotSchematics or {}) do
+        local rg = slot.reagents and slot.reagents[1]
+        if rg and tonumber(rg.itemID) then mats[#mats + 1] = { tonumber(rg.itemID), tonumber(slot.quantityRequired) or 1 } end
+      end
+      if #mats > 0 then c.m = mats end
+    end
+  end
+  c.done = (c.i and c.m) and true or nil
+  if c.ic or c.i or c.m then DB.recipeCache[id] = c end
+  return c
+end
+
+local function recipeInfo(id)
+  if type(id) ~= "number" then return nil end
+  local c = DB.recipeCache and DB.recipeCache[id]
+  if not (c and c.done) and C_TradeSkillUI then
+    local r = C_TradeSkillUI.GetRecipeInfo and try(C_TradeSkillUI.GetRecipeInfo, id)
+    c = cacheRecipe(id, type(r) == "table" and r or nil) or c
+  end
+  local icon = c and c.ic
+  if not icon and c and c.i then icon = itemIcon(c.i) end
+  if not icon then
+    if C_Spell and C_Spell.GetSpellTexture then icon = try(C_Spell.GetSpellTexture, id) end
+    if not icon and GetSpellTexture then icon = try(GetSpellTexture, id) end
+  end
+  return { icon = icon, item = c and c.i, mats = c and c.m or {} }
+end
+
 -- Records the recipes I know, or the recipes of the guild member whose
 -- profession link is open.  Works with or without a profession window open.
 local function scanTradeSkill()
@@ -203,6 +269,7 @@ local function scanTradeSkill()
         groups[profName] = groups[profName] or {}
         table.insert(groups[profName], id)
         DB.names[id] = clean(r.name)
+        pcall(cacheRecipe, id, r)
       end
     end
   end
@@ -1191,6 +1258,9 @@ ns.api = {
   scanRoster = scanRoster,
   staleProfessions = staleProfessions,
   recipeName = recipeName,
+  recipeInfo = recipeInfo,
+  itemName = itemName,
+  itemIcon = itemIcon,
   buildExport = buildExport,
   buildProbe = buildProbe,
   importSheet = importSheet,
@@ -1273,6 +1343,12 @@ SlashCmdList.DSASSISTANT = function(input)
     local lk = linkedOwner and linkedOwner()
     say("Profession window: " .. tostring(info.professionName) .. " / parent " .. tostring(info.parentProfessionName) .. ", " .. #ids .. " recipes listed, " .. learned .. " learned, guild view " .. tostring(isG) .. ", linked " .. tostring(lk) .. (firstErr and (", error: " .. firstErr) or ""))
     pcall(scanTradeSkill)
+    local sample
+    for _, id in ipairs(ids) do local r = T.GetRecipeInfo(id) if r and r.learned then sample = id break end end
+    if sample then
+      local ri = recipeInfo(sample)
+      say("recipe details: " .. tostring(DB.names[sample]) .. " icon " .. tostring(ri and ri.icon) .. ", makes item " .. tostring(ri and ri.item) .. ", " .. #(ri and ri.mats or {}) .. " materials")
+    end
     for name, info2 in pairs(DB.profiles[me] and DB.profiles[me].profs or {}) do say("saved: " .. name .. " " .. #(info2.recipes or {}) .. " recipes") end
   elseif cmd == "who" then
     local rank = known[me]
