@@ -12,6 +12,8 @@ local CHUNK = 220
 local LOOT_MIN_QUALITY = 4 -- epic and above
 local OFFICER_RANK = 3 -- guild rank index: 0-1 guild masters, 2 officers, 3 leads
 local STALE_DAYS = 14   -- ask a member to reopen a profession window after this long
+-- Professions with no window to open (nothing to craft), so we never ask anyone to open them.
+local NO_WINDOW = { ["Fishing"] = true, ["Herbalism"] = true, ["Skinning"] = true }
 
 local DB
 local frame = CreateFrame("Frame")
@@ -758,7 +760,7 @@ local function staleProfessions()
     local prof = p.profs[name]
     local never = not prof.recipes or #prof.recipes == 0
     local old = prof.checked and time() - prof.checked > STALE_DAYS * 86400
-    if never or old or not prof.checked then out[#out + 1] = { name = name, never = never } end
+    if not NO_WINDOW[name] and (never or old or not prof.checked) then out[#out + 1] = { name = name, never = never } end
   end
   return out
 end
@@ -1149,7 +1151,8 @@ local function buildMineView()
     local prof = p.profs[name]
     local n = prof.recipes and #prof.recipes or 0
     local when
-    if not prof.checked then when = "|cffff6b6bnot read yet: open the window once|r"
+    if NO_WINDOW[name] then when = "nothing to read"
+    elseif not prof.checked then when = "|cffff6b6bnot read yet: open the window once|r"
     else
       local age = time() - prof.checked
       when = age < 3600 and "read just now" or age < 172800 and ("read " .. math.floor(age / 3600) .. " h ago") or ("read " .. math.floor(age / 86400) .. " days ago")
