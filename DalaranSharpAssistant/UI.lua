@@ -83,6 +83,7 @@ local function lift(c) -- brighten dark colors so text stays readable
   if l >= 0.55 then return c end
   return mix(c, { 1, 1, 1 }, math.min(0.85, (0.55 - l) * 1.6))
 end
+local function desat(c, t) local g = lum(c) return mix(c, { g, g, g }, t) end
 local function hex(c)
   return string.format("%02x%02x%02x", floor(c[1] * 255 + 0.5), floor(c[2] * 255 + 0.5), floor(c[3] * 255 + 0.5))
 end
@@ -92,12 +93,13 @@ local pal = {}
 local function buildPalette()
   pal.banner = theme.bg
   pal.bannerLow = mix(theme.bg, { 0, 0, 0 }, 0.45)
-  pal.trim = lift(theme.border)
-  pal.accent = lift(mix(theme.bg, theme.border, 0.55))
+  pal.trim = desat(lift(theme.border), 0.35)
+  pal.edge = mix(desat(theme.border, 0.6), { 0.1, 0.1, 0.12 }, 0.55)
+  pal.accent = desat(lift(mix(theme.bg, theme.border, 0.55)), 0.4)
   pal.panel = mix(mix(theme.bg, { 0, 0, 0 }, 0.88), { 0.05, 0.05, 0.08 }, 0.4)
   pal.row = mix(pal.panel, { 1, 1, 1 }, 0.05)
   pal.rowHi = mix(pal.panel, pal.accent, 0.28)
-  pal.head = hex(pal.trim)
+  pal.head = "ffd100" -- the game's own title gold, easy to read on any banner
   pal.acc = hex(pal.accent)
 end
 buildPalette()
@@ -105,6 +107,14 @@ buildPalette()
 local function gold(t) return "|cff" .. pal.head .. t .. "|r" end
 local function acc(t) return "|cff" .. pal.acc .. t .. "|r" end
 local GREEN, AMBER, RED, GREY, WHITET = "|cff5be08a", "|cffffb347", "|cffff6b6b", "|cff8e9ac0", "|cffffffff"
+-- the game font has no tick or dot characters, so status marks are small game textures
+local OK_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
+local BAD_ICON = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t"
+local WAIT_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:14:14|t"
+-- the game font has no tick or dot characters, so status marks are small game textures
+local OK_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
+local BAD_ICON = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t"
+local WAIT_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:14:14|t"
 
 ---------------------------------------------------------------------------
 -- small helpers
@@ -223,7 +233,7 @@ local function NewList(parent)
       end
       fs:SetFontObject(_G[c.font or "GameFontHighlightSmall"] or GameFontHighlightSmall)
       fs:ClearAllPoints()
-      fs:SetPoint("LEFT", r, "LEFT", c.x or 6, 0)
+      if c.right then fs:SetPoint("RIGHT", r, "RIGHT", -c.right, 0) else fs:SetPoint("LEFT", r, "LEFT", c.x or 6, 0) end
       fs:SetWidth(c.w or 200)
       fs:SetJustifyH(c.j or "LEFT")
       fs:SetText(c.t or "")
@@ -250,7 +260,7 @@ local function NewList(parent)
   end
 
   function L:Header(text, sub)
-    local r = self:Row(26, { { x = 6, w = 400, t = gold(text), font = "GameFontNormal" }, { x = 300, w = 300, t = sub and (GREY .. sub .. "|r") or "", j = "RIGHT" } }, { bg = pal.bannerLow, bgA = 0.9 })
+    local r = self:Row(26, { { x = 6, w = 400, t = gold(text), font = "GameFontNormal" }, { right = 10, w = 300, t = sub and (GREY .. sub .. "|r") or "", j = "RIGHT" } }, { bg = pal.bannerLow, bgA = 0.9 })
     r:EnableMouse(false)
     return r
   end
@@ -295,12 +305,13 @@ local function applyTheme()
   setColor(f.bannerBg, pal.banner, 1)
   setColor(f.bannerLow, pal.bannerLow, 1)
   setColor(f.trim, pal.trim, 1)
-  setColor(f.trim2, pal.trim, 0.9)
-  setColor(f.edgeL, pal.trim, 0.8)
-  setColor(f.edgeR, pal.trim, 0.8)
-  setColor(f.edgeB, pal.trim, 0.8)
-  setColor(f.crestBd, theme.border, 1)
-  setColor(f.crestBg, theme.bg, 1)
+  setColor(f.trim2, pal.edge, 1)
+  setColor(f.edgeL, pal.edge, 1)
+  setColor(f.edgeR, pal.edge, 1)
+  setColor(f.edgeB, pal.edge, 1)
+  setColor(f.crestFill, theme.bg, 1)
+  setColor(f.crestEm, theme.emblem, 1)
+  setColor(f.edgeTop, pal.edge, 1)
   for _, t in ipairs(tabButtons or {}) do
     if t.sel then t.sel:SetShown(t.id == current) end
     if t.bg then setColor(t.bg, t.id == current and pal.rowHi or pal.row, 1) end
@@ -309,8 +320,10 @@ end
 
 local function refreshCrest()
   if not window then return end
-  local ok = readTabard(window.crestEm, window.crestBg, window.crestBd)
+  local ok = readTabard(window.crestEm, window.scratchBg, window.scratchBd)
   window.crestEm:SetShown(ok)
+  window.crestFill:SetShown(ok)
+  window.crestFrame:SetShown(ok)
   if not ok then window.crestIcon:Show() else window.crestIcon:Hide() end
   buildPalette()
   applyTheme()
@@ -415,9 +428,12 @@ TAB.me = {
         local color, head, sub = deliveryStatus()
         local c = (color == GREEN) and { 0.2, 0.75, 0.45 } or { 0.95, 0.65, 0.2 }
         box.bar:SetVertexColor(c[1], c[2], c[3], 1)
-        box.title:SetText(color .. ((color == GREEN) and "✔  " or "…  ") .. head .. "|r")
+        box.title:SetText(((color == GREEN) and OK_ICON or WAIT_ICON) .. "  " .. color .. head .. "|r")
         box.sub:SetText(sub)
-        info:SetText(string.format("%s   Level %s %s %s   %s   Item level %s", cname(api.me(), p.class), tostring(p.level or "?"), (p.spec ~= "" and p.spec or ""), (p.class or ""), ROLE_TAG[p.role] or "", tostring(p.ilvl or "?")))
+        local className = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.class or ""]) or ((p.class or ""):sub(1, 1) .. (p.class or ""):sub(2):lower())
+        local spec = p.spec or ""
+        if spec:lower() == className:lower() then spec = "" end
+        info:SetText(string.format("%s   Level %s %s%s   %s   Item level %s", cname(api.me(), p.class), tostring(p.level or "?"), spec ~= "" and (spec .. " ") or "", className, ROLE_TAG[p.role] or "", tostring(p.ilvl or "?")))
         for _, b in ipairs(roleBtn) do
           if (db.my.role == b.role) then b:LockHighlight() else b:UnlockHighlight() end
         end
@@ -440,7 +456,7 @@ TAB.me = {
             if age > api.staleDays * 86400 then
               mark, status = AMBER .. "!|r", AMBER .. "read " .. ago(prof.checked) .. ": open the window again to refresh|r"
             else
-              mark, status = GREEN .. "✔|r", GREEN .. "read " .. ago(prof.checked) .. "|r"
+              mark, status = OK_ICON, GREEN .. "read " .. ago(prof.checked) .. "|r"
             end
           end
           L:Row(24, {
@@ -547,7 +563,7 @@ TAB.members = {
           end
           table.sort(profs)
           L:Row(22, {
-            { x = 8, w = 16, t = e.on and (GREEN .. "●|r") or (GREY .. "○|r") },
+            { x = 8, w = 16, t = e.on and OK_ICON or "" },
             { x = 28, w = 190, t = cname(m.name, m.class) },
             { x = 220, w = 40, t = tostring(m.level or "") },
             { x = 262, w = 90, t = GREY .. (m.rank or "") .. "|r" },
@@ -647,7 +663,7 @@ TAB.teams = {
             status = isOn and (GREEN .. "online|r") or (GREY .. "offline|r")
           end
           L:Row(22, {
-            { x = 8, w = 16, t = isOn and (GREEN .. "●|r") or (GREY .. "○|r") },
+            { x = 8, w = 16, t = isOn and OK_ICON or "" },
             { x = 28, w = 190, t = cname(r.name, r.class) },
             { x = 220, w = 70, t = ROLE_TAG[r.role] or (GREY .. "?|r") },
             { x = 292, w = 150, t = r.spec or "" },
@@ -725,7 +741,7 @@ TAB.crafters = {
       local out = {}
       for i, w in ipairs(list) do
         if i > 6 then out[#out + 1] = GREY .. "+" .. (#list - 6) .. " more|r" break end
-        out[#out + 1] = (A().online()[w.name] and (GREEN .. "● |r") or (GREY .. "○ |r")) .. cname(w.name, w.class)
+        out[#out + 1] = (A().online()[w.name] and (OK_ICON .. " ") or "") .. cname(w.name, w.class)
       end
       return table.concat(out, "   ")
     end
@@ -827,7 +843,7 @@ TAB.raids = {
           table.sort(n.pulls, function(a, b) return a.t < b.t end)
           for _, a in ipairs(n.pulls) do
             L:Row(20, {
-              { x = 8, w = 16, t = (a.kill or 0) == 1 and (GREEN .. "✔|r") or (RED .. "✘|r") },
+              { x = 8, w = 16, t = (a.kill or 0) == 1 and OK_ICON or BAD_ICON },
               { x = 28, w = 300, t = a.boss or "" },
               { x = 330, w = 120, t = GREY .. date("%H:%M", a.t) .. "|r" },
               { x = 450, w = 270, t = #(a.names or {}) .. " present" },
@@ -837,7 +853,7 @@ TAB.raids = {
           for _, l in ipairs(n.loot) do
             local q = ({ [4] = "a335ee", [5] = "ff8000" })[l.q or 4] or "a335ee"
             L:Row(20, {
-              { x = 8, w = 16, t = GREY .. "◆|r" },
+              { x = 8, w = 16, t = GREY .. "+|r" },
               { x = 28, w = 300, t = "|cff" .. q .. (l.name or "") .. "|r" },
               { x = 330, w = 120, t = GREY .. (l.boss or "") .. "|r" },
               { x = 450, w = 270, t = l.player or "" },
@@ -854,6 +870,7 @@ TAB.raids = {
 -- tab: Sync (spreadsheet in and out, and the probe text)
 ---------------------------------------------------------------------------
 local syncMode, probeText = "export", nil
+local shownMode
 
 TAB.sync = {
   label = "Sync",
@@ -868,9 +885,9 @@ TAB.sync = {
     status:SetHeight(34)
     status:SetJustifyV("TOP")
     status:SetWordWrap(true)
-    local bExport = button(top, "Send to sheet", 150, function() syncMode = "export" UI.Refresh(true) end)
+    local bExport = button(top, "Send to sheet", 150, function() syncMode = "export" UI.Refresh(true, "mode") end)
     bExport:SetPoint("TOPLEFT", 4, -46)
-    local bImport = button(top, "Load from sheet", 150, function() syncMode = "import" UI.Refresh(true) end)
+    local bImport = button(top, "Load from sheet", 150, function() syncMode = "import" UI.Refresh(true, "mode") end)
     bImport:SetPoint("LEFT", bExport, "RIGHT", 6, 0)
     local steps = label(top, "GameFontHighlightSmall")
     steps:SetPoint("TOPLEFT", 4, -80)
@@ -920,6 +937,8 @@ TAB.sync = {
       Refresh = function(force)
         local api, db = A(), DB()
         local hub = api.hub()
+        if force == nil and shownMode ~= syncMode then force = "mode" end
+        shownMode = syncMode
         if hub then
           local age = math.max(0, time() - hub.time)
           status:SetText(GREEN .. "Sheet data loaded|r  from " .. (db.hubFrom or "?") .. ", " .. ago(hub.time) .. ".   " .. #hub.roster .. " players, " .. #hub.teams .. " teams.")
@@ -1020,6 +1039,7 @@ local function selectTab(id, mode)
   view.frame:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -14, 44)
   view.frame:Show()
   DB().my.tab = id
+  if id == "sync" and not mode then mode = (syncMode == "probe") and "text" or "mode" end
   UI.Refresh(true, mode)
 end
 
@@ -1090,46 +1110,57 @@ local function createWindow()
   f.trim:SetPoint("TOPLEFT", 0, -86)
   f.trim:SetPoint("TOPRIGHT", 0, -86)
   f.trim:SetHeight(2)
-  f.trim2 = solid(f, "ARTWORK", pal.trim, 0.9)
+  f.trim2 = solid(f, "ARTWORK", pal.edge, 1)
   f.trim2:SetPoint("TOPLEFT", 0, 0)
   f.trim2:SetPoint("TOPRIGHT", 0, 0)
-  f.trim2:SetHeight(2)
-  f.edgeL = solid(f, "ARTWORK", pal.trim, 0.8)
+  f.trim2:SetHeight(1)
+  f.edgeTop = f.trim2
+  f.edgeL = solid(f, "ARTWORK", pal.edge, 1)
   f.edgeL:SetPoint("TOPLEFT")
   f.edgeL:SetPoint("BOTTOMLEFT")
-  f.edgeL:SetWidth(2)
-  f.edgeR = solid(f, "ARTWORK", pal.trim, 0.8)
+  f.edgeL:SetWidth(1)
+  f.edgeR = solid(f, "ARTWORK", pal.edge, 1)
   f.edgeR:SetPoint("TOPRIGHT")
   f.edgeR:SetPoint("BOTTOMRIGHT")
-  f.edgeR:SetWidth(2)
-  f.edgeB = solid(f, "ARTWORK", pal.trim, 0.8)
+  f.edgeR:SetWidth(1)
+  f.edgeB = solid(f, "ARTWORK", pal.edge, 1)
   f.edgeB:SetPoint("BOTTOMLEFT")
   f.edgeB:SetPoint("BOTTOMRIGHT")
-  f.edgeB:SetHeight(2)
+  f.edgeB:SetHeight(1)
 
-  -- crest: border square, background square, emblem on top
-  f.crestBd = solid(f, "ARTWORK", theme.border, 1)
-  f.crestBd:SetSize(70, 70)
-  f.crestBd:SetPoint("TOPLEFT", 14, -8)
-  f.crestBg = solid(f, "ARTWORK", theme.bg, 1)
-  f.crestBg:SetSize(64, 64)
-  f.crestBg:SetPoint("CENTER", f.crestBd, "CENTER")
-  f.crestEm = f:CreateTexture(nil, "OVERLAY")
-  f.crestEm:SetSize(58, 58)
-  f.crestEm:SetPoint("CENTER", f.crestBd, "CENTER")
+  -- crest: a shield filled with the tabard background color, the live emblem, and a gold frame
+  f.crestAnchor = CreateFrame("Frame", nil, f)
+  f.crestAnchor:SetSize(80, 80)
+  f.crestAnchor:SetPoint("TOPLEFT", 14, -3)
+  f.crestFill = f:CreateTexture(nil, "ARTWORK")
+  f.crestFill:SetTexture(MEDIA .. "crest_fill")
+  f.crestFill:SetAllPoints(f.crestAnchor)
+  f.crestEm = f:CreateTexture(nil, "ARTWORK")
+  f.crestEm:SetDrawLayer("ARTWORK", 1)
+  f.crestEm:SetSize(46, 46)
+  f.crestEm:SetPoint("CENTER", f.crestAnchor, "CENTER", 0, 2)
   f.crestEm:Hide()
+  f.crestFrame = f:CreateTexture(nil, "ARTWORK")
+  f.crestFrame:SetDrawLayer("ARTWORK", 2)
+  f.crestFrame:SetTexture(MEDIA .. "crest_frame")
+  f.crestFrame:SetAllPoints(f.crestAnchor)
   f.crestIcon = f:CreateTexture(nil, "OVERLAY")
   f.crestIcon:SetTexture(ICON)
-  f.crestIcon:SetSize(44, 44)
-  f.crestIcon:SetPoint("CENTER", f.crestBd, "CENTER")
+  f.crestIcon:SetAllPoints(f.crestAnchor)
+  f.crestIcon:Hide()
+  -- scratch textures the game fills with the tabard colors; never shown
+  f.scratchBg = f:CreateTexture(nil, "BACKGROUND")
+  f.scratchBg:Hide()
+  f.scratchBd = f:CreateTexture(nil, "BACKGROUND")
+  f.scratchBd:Hide()
   f.crestHit = CreateFrame("Frame", nil, f)
-  f.crestHit:SetAllPoints(f.crestBd)
+  f.crestHit:SetAllPoints(f.crestAnchor)
   f.crestHit:EnableMouse(true)
   f.crestHit:SetScript("OnEnter", function(s) tip(s, { "Guild colors", "The banner and crest follow the guild's active tabard. They update by themselves when the tabard changes." }) end)
   f.crestHit:SetScript("OnLeave", untip)
 
   f.titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  f.titleText:SetPoint("TOPLEFT", f.crestBd, "TOPRIGHT", 14, -6)
+  f.titleText:SetPoint("TOPLEFT", f.crestAnchor, "TOPRIGHT", 14, -14)
   f.subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   f.subText:SetPoint("TOPLEFT", f.titleText, "BOTTOMLEFT", 0, -4)
 
