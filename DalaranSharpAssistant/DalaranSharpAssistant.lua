@@ -880,7 +880,7 @@ end
 ---------------------------------------------------------------------------
 local PROBE_API = {
   "issecretvalue", "LibStub", "ChatThrottleLib",
-  "GetNumGuildMembers", "GetGuildRosterInfo", "GetGuildRosterLastOnline", "C_GuildInfo.GuildRoster", "C_GuildInfo.QueryGuildMembersForRecipe", "C_GuildInfo.QueryGuildMemberRecipes", "QueryGuildRecipes", "GetGuildRecipeInfoPostQuery", "CanViewGuildRecipes",
+  "GetGuildTabardFiles", "SetLargeGuildTabardTextures", "SetSmallGuildTabardTextures", "C_GuildInfo.GetGuildTabardInfo", "GetGuildLogoInfo", "C_Club.GetClubInfo", "GetNumGuildMembers", "GetGuildRosterInfo", "GetGuildRosterLastOnline", "C_GuildInfo.GuildRoster", "C_GuildInfo.QueryGuildMembersForRecipe", "C_GuildInfo.QueryGuildMemberRecipes", "QueryGuildRecipes", "GetGuildRecipeInfoPostQuery", "CanViewGuildRecipes",
   "C_GuildInfo.GetGuildRankOrder", "C_GuildInfo.CanViewOfficerNote", "GetNumGuildTradeSkill", "GetGuildTradeSkillInfo", "C_Club.GetGuildClubId",
   "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo",
   "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeInfo", "C_TradeSkillUI.IsTradeSkillLinked", "C_TradeSkillUI.IsTradeSkillGuild",
@@ -955,6 +955,28 @@ local function buildProbe()
   call("IsGuildLeader", IsGuildLeader)
   call("CanEditOfficerNote", C_GuildInfo and C_GuildInfo.CanEditOfficerNote or CanEditOfficerNote)
   call("CanViewOfficerNote", C_GuildInfo and C_GuildInfo.CanViewOfficerNote or CanViewOfficerNote)
+
+  out[#out + 1] = ""
+  out[#out + 1] = "[guild crest]"
+  call("GetGuildTabardFiles", GetGuildTabardFiles)
+  call("C_GuildInfo.GetGuildTabardInfo", C_GuildInfo and C_GuildInfo.GetGuildTabardInfo, "player")
+  pcall(function()
+    local id = C_Club and C_Club.GetGuildClubId and C_Club.GetGuildClubId()
+    line("guild club id", id)
+    local info = id and C_Club.GetClubInfo and C_Club.GetClubInfo(id)
+    if type(info) == "table" then
+      for _, k in ipairs({ "name", "avatarId", "icon", "emblemId", "clubType" }) do line("club." .. k, info[k]) end
+    end
+  end)
+  pcall(function()
+    local t = UIParent:CreateTexture()
+    line("SetLargeGuildTabardTextures", type(SetLargeGuildTabardTextures))
+    if type(SetLargeGuildTabardTextures) == "function" then
+      local bg, em, bd = UIParent:CreateTexture(), UIParent:CreateTexture(), UIParent:CreateTexture()
+      local ok, err = pcall(SetLargeGuildTabardTextures, "player", em, bg, bd)
+      line("draws on textures", ok, err, em:GetTexture(), bg:GetTexture(), bd:GetTexture())
+    end
+  end)
 
   out[#out + 1] = ""
   out[#out + 1] = "[guild roster]"
