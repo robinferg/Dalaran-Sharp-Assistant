@@ -3,7 +3,7 @@
 ## Notes: Dalaran Sharp guild addon. Everyone: quietly shares professions, recipes and item level with the officers. Officers: guild panel and Guild Hub spreadsheet sync. Type /dsa
 ## Author: Jug
 ## IconTexture: Interface\AddOns\DalaranSharpAssistant\icon
-## Version: 2.1.0
+## Version: 2.2.0
 ## SavedVariables: DalaranSharpAssistantDB
 ## AllowLoadGameType: camelot
 

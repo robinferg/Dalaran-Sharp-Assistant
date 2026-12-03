@@ -6,7 +6,7 @@
 --   officer -> officer : sheet data is passed on automatically over the guild channel
 -- This addon never hooks or modifies Blizzard code.
 local ADDON, ns = ...
-local VERSION = "2.1.0"
+local VERSION = "2.2.0"
 local PREFIX = "DSHUB"
 local CHUNK = 220
 local LOOT_MIN_QUALITY = 4 -- epic and above
@@ -926,7 +926,7 @@ local function buildExport()
     add("C", clean(name), clean(p.class), p.level or 0, clean(p.spec), clean(p.role), p.ilvl or 0, "", p.seen or 0, source)
     for prof, info in pairs(profs) do
       local list = {}
-      for _, id in ipairs(info.recipes or {}) do list[#list + 1] = recipeName(id) end
+      for _, id in ipairs(info.recipes or {}) do list[#list + 1] = recipeName(id) .. (type(id) == "number" and ("#" .. id) or "") end
       add("P", clean(name), clean(prof), info.skill or 0, info.max or 0, tconcat(list, ";"), info.t or 0)
     end
   end
