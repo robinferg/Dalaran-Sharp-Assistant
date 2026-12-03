@@ -1,0 +1,7 @@
+package-as: DalaranSharpAssistant
+
+ignore:
+  - Helper
+  - README.md
+  - .gitignore
+  - .github
