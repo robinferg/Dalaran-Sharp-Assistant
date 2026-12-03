@@ -378,6 +378,10 @@ local function refreshCrest()
   window.crestFill:SetShown(ok)
   window.crestFrame:SetShown(ok)
   if not ok then window.crestIcon:Show() else window.crestIcon:Hide() end
+  if ok then
+    local function hex(c) return string.format("%02x%02x%02x", math.floor((c[1] or 0) * 255 + 0.5), math.floor((c[2] or 0) * 255 + 0.5), math.floor((c[3] or 0) * 255 + 0.5)) end
+    pcall(function() A().DB().tabard = { bg = hex(theme.bg), border = hex(theme.border), emblem = hex(theme.emblem) } end)
+  end
   buildPalette()
   applyTheme()
   return ok

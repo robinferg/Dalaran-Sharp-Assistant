@@ -899,6 +899,7 @@ local function buildExport()
   local function add(...) out[#out + 1] = tconcat({ ... }, "^") end
   add("DSHUB1", clean(DB.guild or ""), clean(me), time(), VERSION)
 
+  if DB.tabard and DB.tabard.bg then add("B", DB.tabard.bg, DB.tabard.border or "", DB.tabard.emblem or "") end
   local inGuild = {}
   for _, m in ipairs(DB.roster or {}) do
     inGuild[m.name] = true
