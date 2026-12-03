@@ -1259,6 +1259,20 @@ SlashCmdList.DSASSISTANT = function(input)
     pcall(scanGuildSkills)
     local ok, text = pcall(buildProbe)
     showWindow("probe", ok and text or ("PROBE FAILED: " .. tostring(text)))
+  elseif cmd == "who" then
+    local rank = known[me]
+    say("You are " .. tostring(me) .. ", guild rank index " .. tostring(rank) .. (iAmOfficer() and " (officer: you collect members' data)." or " (NOT an officer: you only share your own data; officers are rank index " .. OFFICER_RANK .. " or lower)."))
+    local n, withProfs = 0, 0
+    for name, p in pairs(DB.profiles) do
+      if name ~= me then
+        n = n + 1
+        local c = 0
+        for _, info in pairs(p.profs or {}) do c = c + #(info.recipes or {}) end
+        if c > 0 then withProfs = withProfs + 1 end
+        say(name .. ": " .. (p.version and ("addon v" .. p.version) or "addon") .. ", " .. c .. " recipes, heard " .. date("%m/%d %H:%M", p.seen or 0))
+      end
+    end
+    say(n .. " other member(s) heard from, " .. withProfs .. " with recipes. Anyone missing was not online with the addon while you were, or has not opened their profession windows yet.")
   elseif cmd == "snap" then
     say(logAttendance("Manual check", false, true) and "Attendance logged." or "You need to be in a raid group (not a battleground) to log attendance.")
   elseif cmd == "clearlogs" then
@@ -1268,7 +1282,7 @@ SlashCmdList.DSASSISTANT = function(input)
     say("/dsa  opens the window (/hub and /sharp work too). Everyone sees what they share; officers also get Members, Teams, Crafters, Raids and Sync.")
     say("/dsa spec <name>,  /dsa role tank|healer|dps,  /dsa main <character>")
     say("/dsa snap  logs raid attendance now,  /dsa clearlogs  empties the logs")
-    say("/dsa probe  reports what this game client supports")
+    say("/dsa probe  reports what this game client supports,  /dsa who  shows whose data you have received")
     return
   end
   if cmd == "spec" or cmd == "role" or cmd == "main" then scanSelf() sendHello() end

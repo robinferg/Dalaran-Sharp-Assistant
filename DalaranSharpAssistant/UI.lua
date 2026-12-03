@@ -197,9 +197,11 @@ local function NewList(parent)
     local r = self.rows[self.n]
     if not r then
       r = CreateFrame("Button", nil, self.child)
-      r.bg = solid(r, "BACKGROUND", pal.row, 1)
+      r.bg = solid(r, "BACKGROUND", { 1, 1, 1 }, 0)
       r.bg:SetAllPoints()
-      r.hl = solid(r, "HIGHLIGHT", pal.rowHi, 0.6)
+      r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+      r.hl:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+      r.hl:SetBlendMode("ADD")
       r.hl:SetAllPoints()
       r.fs = {}
       r:SetScript("OnEnter", function(s) if s.tipLines then tip(s, s.tipLines) end end)
@@ -222,8 +224,13 @@ local function NewList(parent)
     r.tipLines = opts.tip
     r:EnableMouse(opts.click ~= nil or opts.tip ~= nil)
     r.hl:SetShown(opts.click ~= nil)
-    local bg = opts.bg or ((self.n % 2 == 0) and pal.row or pal.panel)
-    setColor(r.bg, bg, opts.bgA or 1)
+    if opts.bg then
+      setColor(r.bg, opts.bg, opts.bgA or 1)
+    elseif self.n % 2 == 0 then
+      setColor(r.bg, { 1, 1, 1 }, 0.045)
+    else
+      setColor(r.bg, { 0, 0, 0 }, 0)
+    end
     for i, c in ipairs(cols) do
       local fs = r.fs[i]
       if not fs then
@@ -260,13 +267,13 @@ local function NewList(parent)
   end
 
   function L:Header(text, sub)
-    local r = self:Row(26, { { x = 6, w = 400, t = gold(text), font = "GameFontNormal" }, { right = 10, w = 300, t = sub and (GREY .. sub .. "|r") or "", j = "RIGHT" } }, { bg = pal.bannerLow, bgA = 0.9 })
+    local r = self:Row(26, { { x = 6, w = 400, t = gold(text), font = "GameFontNormal" }, { right = 10, w = 300, t = sub and (GREY .. sub .. "|r") or "", j = "RIGHT" } }, { bg = pal.bannerLow, bgA = 0.55 })
     r:EnableMouse(false)
     return r
   end
 
   function L:Note(text, h)
-    local r = self:Row(h or 22, { { x = 8, w = 560, t = text } }, { bg = pal.panel })
+    local r = self:Row(h or 22, { { x = 8, w = 560, t = text } })
     r:EnableMouse(false)
     return r
   end
@@ -282,6 +289,7 @@ end
 ---------------------------------------------------------------------------
 local W, H = 790, 560
 local window, tabs, tabButtons, current
+local native, tabTemplate = false, nil
 local flashText, flashUntil
 
 local function flash(msg, bad)
@@ -293,7 +301,7 @@ UI.Flash = flash
 
 local function refreshBanner()
   if not window then return end
-  window.titleText:SetText(gold("Dalaran Sharp") .. "  " .. WHITET .. "Assistant|r")
+  if window.titleText then window.titleText:SetText(gold("Dalaran Sharp") .. "  " .. WHITET .. "Assistant|r") end
   local rank = select(2, GetGuildInfo and GetGuildInfo("player"))
   window.subText:SetText((rank and (rank .. "  |  ") or "") .. (A().iAmOfficer() and "Officer tools" or "Member") .. "  |  " .. A().me())
 end
@@ -301,20 +309,30 @@ end
 local function applyTheme()
   local f = window
   if not f then return end
-  setColor(f.panelBg, pal.panel, 0.98)
-  setColor(f.bannerBg, pal.banner, 1)
-  setColor(f.bannerLow, pal.bannerLow, 1)
-  setColor(f.trim, pal.trim, 1)
-  setColor(f.trim2, pal.edge, 1)
-  setColor(f.edgeL, pal.edge, 1)
-  setColor(f.edgeR, pal.edge, 1)
-  setColor(f.edgeB, pal.edge, 1)
-  setColor(f.crestFill, theme.bg, 1)
-  setColor(f.crestEm, theme.emblem, 1)
-  setColor(f.edgeTop, pal.edge, 1)
+  local function sc(t, c, a) if t then setColor(t, c, a) end end
+  sc(f.panelBg, pal.panel, 0.98)
+  sc(f.bannerBg, pal.banner, 1)
+  sc(f.bannerLow, pal.bannerLow, 1)
+  sc(f.trim, pal.trim, 1)
+  sc(f.trim2, pal.edge, 1)
+  sc(f.edgeL, pal.edge, 1)
+  sc(f.edgeR, pal.edge, 1)
+  sc(f.edgeB, pal.edge, 1)
+  sc(f.crestFill, theme.bg, 1)
+  sc(f.crestEm, theme.emblem, 1)
   for _, t in ipairs(tabButtons or {}) do
-    if t.sel then t.sel:SetShown(t.id == current) end
-    if t.bg then setColor(t.bg, t.id == current and pal.rowHi or pal.row, 1) end
+    if native then
+      if t:IsShown() then
+        if t.id == current then
+          if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, t) end
+        elseif PanelTemplates_DeselectTab then
+          pcall(PanelTemplates_DeselectTab, t)
+        end
+      end
+    else
+      if t.sel then t.sel:SetShown(t.id == current) end
+      if t.bg then setColor(t.bg, t.id == current and pal.rowHi or pal.row, 1) end
+    end
   end
 end
 
@@ -380,12 +398,13 @@ TAB.me = {
     box:SetPoint("TOPLEFT", 0, 0)
     box:SetPoint("TOPRIGHT", 0, 0)
     box:SetHeight(64)
-    box.bg = solid(box, "BACKGROUND", pal.row, 1)
-    box.bg:SetAllPoints()
+    box:SetBackdrop({ bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    box:SetBackdropColor(0, 0, 0, 0.55)
+    box:SetBackdropBorderColor(0.75, 0.75, 0.75, 1)
     box.bar = solid(box, "BORDER", pal.row, 1)
-    box.bar:SetPoint("TOPLEFT")
-    box.bar:SetPoint("BOTTOMLEFT")
-    box.bar:SetWidth(5)
+    box.bar:SetPoint("TOPLEFT", 4, -4)
+    box.bar:SetPoint("BOTTOMLEFT", 4, 4)
+    box.bar:SetWidth(4)
     box.title = label(box, "GameFontNormalLarge")
     box.title:SetPoint("TOPLEFT", 16, -10)
     box.title:SetPoint("RIGHT", -10, 0)
@@ -549,7 +568,7 @@ TAB.members = {
         L:Row(22, {
           { x = 28, w = 190, t = gold("Name") }, { x = 220, w = 40, t = gold("Lvl") }, { x = 262, w = 90, t = gold("Rank") },
           { x = 354, w = 70, t = gold("Item lvl") }, { x = 428, w = 300, t = gold("Professions") },
-        }, { bg = pal.bannerLow, bgA = 0.9 })
+        }, { bg = pal.bannerLow, bgA = 0.55 })
         local shown = 0
         for _, e in ipairs(list) do
           shown = shown + 1
@@ -651,7 +670,7 @@ TAB.teams = {
         L:Row(22, {
           { x = 28, w = 190, t = gold("Name") }, { x = 220, w = 70, t = gold("Role") }, { x = 292, w = 150, t = gold("Spec") },
           { x = 444, w = 70, t = gold("Group") }, { x = 516, w = 200, t = gold("Status") },
-        }, { bg = pal.bannerLow, bgA = 0.9 })
+        }, { bg = pal.bannerLow, bgA = 0.55 })
         for _, r in ipairs(members) do
           local isOn = api.online()[r.name]
           local status
@@ -760,7 +779,7 @@ TAB.crafters = {
             L:Row(40, {
               { x = 8, w = 340, t = WHITET .. e.name .. "|r", font = "GameFontHighlight" },
               { x = 350, w = 360, t = GREY .. e.prof .. "|r", j = "RIGHT" },
-            }, { bg = pal.row, sub = whoText(e.who) })
+            }, { sub = whoText(e.who) })
           end
           if #hits == 0 then L:Note(GREY .. "No known crafter for that yet. Only members who have shared their recipes can show up here.|r") end
         else
@@ -783,7 +802,7 @@ TAB.crafters = {
               L:Row(40, {
                 { x = 8, w = 160, t = acc(pname), font = "GameFontNormal" },
                 { x = 170, w = 540, t = GREY .. #byProf[pname] .. " crafters|r", j = "RIGHT" },
-              }, { bg = pal.row, sub = whoText(byProf[pname]) })
+              }, { sub = whoText(byProf[pname]) })
             end
           end
         end
@@ -906,9 +925,13 @@ TAB.sync = {
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     sf:SetScript("OnSizeChanged", function(_, w) if w and w > 30 then edit:SetWidth(w - 4) end end)
     sf:SetScrollChild(edit)
-    local bg = solid(content, "BACKGROUND", pal.row, 1)
-    bg:SetPoint("TOPLEFT", sf, "TOPLEFT", -2, 2)
-    bg:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 22, -2)
+    local boxFrame = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    boxFrame:SetPoint("TOPLEFT", sf, "TOPLEFT", -6, 6)
+    boxFrame:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 26, -6)
+    boxFrame:SetBackdrop({ bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    boxFrame:SetBackdropColor(0, 0, 0, 0.55)
+    boxFrame:SetBackdropBorderColor(0.75, 0.75, 0.75, 1)
+    boxFrame:SetFrameLevel(math.max(0, sf:GetFrameLevel() - 1))
 
     local act = button(content, "Select all", 190, function()
       local api = A()
@@ -1032,16 +1055,47 @@ local function selectTab(id, mode)
     view.obj = view.build(content)
   end
   view.frame:ClearAllPoints()
-  local topY = (#tabsFor() > 1) and -130 or -100
-  view.frame:SetPoint("TOPLEFT", window, "TOPLEFT", 14, topY)
-  view.frame:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -14, 44)
+  if native then
+    view.frame:SetPoint("TOPLEFT", window.Inset, "TOPLEFT", 8, -8)
+    view.frame:SetPoint("BOTTOMRIGHT", window.Inset, "BOTTOMRIGHT", -8, 8)
+  else
+    local topY = (#tabsFor() > 1) and -130 or -100
+    view.frame:SetPoint("TOPLEFT", window, "TOPLEFT", 14, topY)
+    view.frame:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -14, 44)
+  end
   view.frame:Show()
   DB().my.tab = id
   if id == "sync" and not mode then mode = (syncMode == "probe") and "text" or "mode" end
   UI.Refresh(true, mode)
 end
 
+local function layoutNativeTabs()
+  for _, b in ipairs(tabButtons or {}) do b:Hide() end
+  tabButtons = tabButtons or {}
+  local ids = tabsFor()
+  local prev
+  for i, id in ipairs(ids) do
+    local b = tabButtons[i]
+    if not b then
+      b = CreateFrame("Button", nil, window, tabTemplate)
+      tabButtons[i] = b
+    end
+    b.id = id
+    b:SetID(i)
+    b:SetText("|T" .. MEDIA .. (TAB[id].icon or "crest") .. ":16:16|t " .. TAB[id].label)
+    b:ClearAllPoints()
+    if prev then b:SetPoint("LEFT", prev, "RIGHT", -4, 0) else b:SetPoint("TOPLEFT", window, "BOTTOMLEFT", 14, 3) end
+    if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 6, nil, 70) end
+    b:SetScript("OnClick", function() selectTab(id) end)
+    b:Show()
+    prev = b
+  end
+  if #ids <= 1 then for _, b in ipairs(tabButtons) do b:Hide() end end
+  applyTheme()
+end
+
 local function layoutTabs()
+  if native then return layoutNativeTabs() end
   for _, b in ipairs(tabButtons or {}) do b:Hide() end
   tabButtons = tabButtons or {}
   local ids = tabsFor()
@@ -1080,8 +1134,31 @@ local function layoutTabs()
   applyTheme()
 end
 
+-- Uses the game's own window frame and tabs when this client has them, and a plain
+-- look-alike when it does not, so the window always opens.
+local function makeWindowFrame()
+  local tmpl
+  for _, t in ipairs({ "PanelTabButtonTemplate", "CharacterFrameTabButtonTemplate" }) do
+    local ok, b = pcall(CreateFrame, "Button", nil, UIParent, t)
+    if ok and b then b:Hide() tmpl = t break end
+  end
+  if tmpl then
+    for _, t in ipairs({ "ButtonFrameTemplate", "BasicFrameTemplateWithInset" }) do
+      local ok, f = pcall(CreateFrame, "Frame", nil, UIParent, t)
+      if ok and f and f.Inset then
+        native, tabTemplate = true, tmpl
+        _G.DalaranSharpAssistantWindow = f
+        return f
+      elseif ok and f then
+        f:Hide()
+      end
+    end
+  end
+  return CreateFrame("Frame", "DalaranSharpAssistantWindow", UIParent)
+end
+
 local function createWindow()
-  local f = CreateFrame("Frame", "DalaranSharpAssistantWindow", UIParent)
+  local f = makeWindowFrame()
   f:SetSize(W, H)
   f:SetPoint("CENTER")
   f:SetFrameStrata("DIALOG")
@@ -1094,55 +1171,82 @@ local function createWindow()
   f:Hide()
   if UISpecialFrames then table.insert(UISpecialFrames, "DalaranSharpAssistantWindow") end
 
-  f.panelBg = solid(f, "BACKGROUND", pal.panel, 0.98)
-  f.panelBg:SetAllPoints()
-  f.bannerBg = solid(f, "BORDER", pal.banner, 1)
-  f.bannerBg:SetPoint("TOPLEFT")
-  f.bannerBg:SetPoint("TOPRIGHT")
-  f.bannerBg:SetHeight(86)
-  f.bannerLow = solid(f, "BORDER", pal.bannerLow, 1)
-  f.bannerLow:SetPoint("TOPLEFT", 0, -56)
-  f.bannerLow:SetPoint("TOPRIGHT", 0, -56)
-  f.bannerLow:SetHeight(30)
-  f.trim = solid(f, "ARTWORK", pal.trim, 1)
-  f.trim:SetPoint("TOPLEFT", 0, -86)
-  f.trim:SetPoint("TOPRIGHT", 0, -86)
-  f.trim:SetHeight(2)
-  f.trim2 = solid(f, "ARTWORK", pal.edge, 1)
-  f.trim2:SetPoint("TOPLEFT", 0, 0)
-  f.trim2:SetPoint("TOPRIGHT", 0, 0)
-  f.trim2:SetHeight(1)
-  f.edgeTop = f.trim2
-  f.edgeL = solid(f, "ARTWORK", pal.edge, 1)
-  f.edgeL:SetPoint("TOPLEFT")
-  f.edgeL:SetPoint("BOTTOMLEFT")
-  f.edgeL:SetWidth(1)
-  f.edgeR = solid(f, "ARTWORK", pal.edge, 1)
-  f.edgeR:SetPoint("TOPRIGHT")
-  f.edgeR:SetPoint("BOTTOMRIGHT")
-  f.edgeR:SetWidth(1)
-  f.edgeB = solid(f, "ARTWORK", pal.edge, 1)
-  f.edgeB:SetPoint("BOTTOMLEFT")
-  f.edgeB:SetPoint("BOTTOMRIGHT")
-  f.edgeB:SetHeight(1)
+  local portrait
+  if native then
+    pcall(function() if ButtonFrameTemplate_HideButtonBar then ButtonFrameTemplate_HideButtonBar(f) end end)
+    pcall(function()
+      portrait = (f.GetPortrait and f:GetPortrait()) or f.portrait or (f.PortraitContainer and f.PortraitContainer.portrait)
+      if portrait then portrait:Hide() end
+    end)
+    pcall(function()
+      if f.SetTitle then f:SetTitle("Dalaran Sharp Assistant")
+      elseif f.TitleText then f.TitleText:SetText("Dalaran Sharp Assistant")
+      elseif f.TitleContainer and f.TitleContainer.TitleText then f.TitleContainer.TitleText:SetText("Dalaran Sharp Assistant") end
+    end)
+  else
+    f.panelBg = solid(f, "BACKGROUND", pal.panel, 0.98)
+    f.panelBg:SetAllPoints()
+    f.bannerBg = solid(f, "BORDER", pal.banner, 1)
+    f.bannerBg:SetPoint("TOPLEFT")
+    f.bannerBg:SetPoint("TOPRIGHT")
+    f.bannerBg:SetHeight(86)
+    f.bannerLow = solid(f, "BORDER", pal.bannerLow, 1)
+    f.bannerLow:SetPoint("TOPLEFT", 0, -56)
+    f.bannerLow:SetPoint("TOPRIGHT", 0, -56)
+    f.bannerLow:SetHeight(30)
+    f.trim = solid(f, "ARTWORK", pal.trim, 1)
+    f.trim:SetPoint("TOPLEFT", 0, -86)
+    f.trim:SetPoint("TOPRIGHT", 0, -86)
+    f.trim:SetHeight(2)
+    f.trim2 = solid(f, "ARTWORK", pal.edge, 1)
+    f.trim2:SetPoint("TOPLEFT", 0, 0)
+    f.trim2:SetPoint("TOPRIGHT", 0, 0)
+    f.trim2:SetHeight(1)
+    f.edgeL = solid(f, "ARTWORK", pal.edge, 1)
+    f.edgeL:SetPoint("TOPLEFT")
+    f.edgeL:SetPoint("BOTTOMLEFT")
+    f.edgeL:SetWidth(1)
+    f.edgeR = solid(f, "ARTWORK", pal.edge, 1)
+    f.edgeR:SetPoint("TOPRIGHT")
+    f.edgeR:SetPoint("BOTTOMRIGHT")
+    f.edgeR:SetWidth(1)
+    f.edgeB = solid(f, "ARTWORK", pal.edge, 1)
+    f.edgeB:SetPoint("BOTTOMLEFT")
+    f.edgeB:SetPoint("BOTTOMRIGHT")
+    f.edgeB:SetHeight(1)
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", -2, -2)
+    close:SetScript("OnClick", function() f:Hide() end)
+    f.tabBar = solid(f, "BACKGROUND", pal.bannerLow, 0.6)
+    f.tabBar:SetPoint("TOPLEFT", 0, -90)
+    f.tabBar:SetPoint("TOPRIGHT", 0, -90)
+    f.tabBar:SetHeight(34)
+  end
 
-  -- crest: a shield filled with the tabard background color, the live emblem, and a gold frame
+  -- crest: a shield filled with the tabard background color, the live emblem, and a gold frame.
+  -- It lives in its own frame above the window art, so it sits in the portrait ring.
   f.crestAnchor = CreateFrame("Frame", nil, f)
-  f.crestAnchor:SetSize(80, 80)
-  f.crestAnchor:SetPoint("TOPLEFT", 14, -3)
-  f.crestFill = f:CreateTexture(nil, "ARTWORK")
+  f.crestAnchor:SetFrameLevel((f:GetFrameLevel() or 1) + 20)
+  if native then
+    f.crestAnchor:SetSize(66, 66)
+    if portrait then f.crestAnchor:SetPoint("CENTER", portrait, "CENTER", 0, 0) else f.crestAnchor:SetPoint("TOPLEFT", f, "TOPLEFT", -6, 8) end
+  else
+    f.crestAnchor:SetSize(80, 80)
+    f.crestAnchor:SetPoint("TOPLEFT", 14, -3)
+  end
+  f.crestFill = f.crestAnchor:CreateTexture(nil, "ARTWORK")
   f.crestFill:SetTexture(MEDIA .. "crest_fill")
   f.crestFill:SetAllPoints(f.crestAnchor)
-  f.crestEm = f:CreateTexture(nil, "ARTWORK")
+  f.crestEm = f.crestAnchor:CreateTexture(nil, "ARTWORK")
   f.crestEm:SetDrawLayer("ARTWORK", 1)
-  f.crestEm:SetSize(46, 46)
+  f.crestEm:SetSize(native and 38 or 46, native and 38 or 46)
   f.crestEm:SetPoint("CENTER", f.crestAnchor, "CENTER", 0, 2)
   f.crestEm:Hide()
-  f.crestFrame = f:CreateTexture(nil, "ARTWORK")
+  f.crestFrame = f.crestAnchor:CreateTexture(nil, "ARTWORK")
   f.crestFrame:SetDrawLayer("ARTWORK", 2)
   f.crestFrame:SetTexture(MEDIA .. "crest_frame")
   f.crestFrame:SetAllPoints(f.crestAnchor)
-  f.crestIcon = f:CreateTexture(nil, "OVERLAY")
+  f.crestIcon = f.crestAnchor:CreateTexture(nil, "OVERLAY")
   f.crestIcon:SetTexture(ICON)
   f.crestIcon:SetAllPoints(f.crestAnchor)
   f.crestIcon:Hide()
@@ -1151,36 +1255,33 @@ local function createWindow()
   f.scratchBg:Hide()
   f.scratchBd = f:CreateTexture(nil, "BACKGROUND")
   f.scratchBd:Hide()
-  f.crestHit = CreateFrame("Frame", nil, f)
+  f.crestHit = CreateFrame("Frame", nil, f.crestAnchor)
   f.crestHit:SetAllPoints(f.crestAnchor)
   f.crestHit:EnableMouse(true)
-  f.crestHit:SetScript("OnEnter", function(s) tip(s, { "Guild colors", "The banner and crest follow the guild's active tabard. They update by themselves when the tabard changes." }) end)
+  f.crestHit:SetScript("OnEnter", function(s) tip(s, { "Guild colors", "The crest follows the guild's active tabard. It updates by itself when the tabard changes." }) end)
   f.crestHit:SetScript("OnLeave", untip)
 
-  f.titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  f.titleText:SetPoint("TOPLEFT", f.crestAnchor, "TOPRIGHT", 14, -14)
-  f.subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.subText:SetPoint("TOPLEFT", f.titleText, "BOTTOMLEFT", 0, -4)
-
-  local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", -2, -2)
-  close:SetScript("OnClick", function() f:Hide() end)
-
-  f.tabBar = solid(f, "BACKGROUND", pal.bannerLow, 0.6)
-  f.tabBar:SetPoint("TOPLEFT", 0, -90)
-  f.tabBar:SetPoint("TOPRIGHT", 0, -90)
-  f.tabBar:SetHeight(34)
+  if native then
+    f.subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.subText:SetPoint("TOPRIGHT", f, "TOPRIGHT", -34, -9)
+    f.subText:SetJustifyH("RIGHT")
+  else
+    f.titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.titleText:SetPoint("TOPLEFT", f.crestAnchor, "TOPRIGHT", 14, -14)
+    f.subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.subText:SetPoint("TOPLEFT", f.titleText, "BOTTOMLEFT", 0, -4)
+  end
 
   f.flash = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  f.flash:SetPoint("BOTTOMLEFT", 16, 18)
+  f.flash:SetPoint("BOTTOMLEFT", 16, native and 6 or 18)
   f.flash:SetPoint("RIGHT", -140, 0)
   f.flash:SetJustifyH("LEFT")
   local ver = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  ver:SetPoint("BOTTOMRIGHT", -16, 8)
+  ver:SetPoint("BOTTOMRIGHT", -16, native and 8 or 8)
   ver:SetText("v" .. A().version)
 
   f:SetScript("OnShow", function()
-    local ok = refreshCrest()
+    refreshCrest()
     refreshBanner()
   end)
   window = f
