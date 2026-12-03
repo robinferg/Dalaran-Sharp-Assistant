@@ -6,7 +6,8 @@ local ADDON, ns = ...
 local UI = {}
 ns.UI = UI
 
-local ICON = "Interface\\AddOns\\DalaranSharpAssistant\\icon"
+local MEDIA = "Interface\\AddOns\\DalaranSharpAssistant\\Media\\"
+local ICON = MEDIA .. "crest"
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 local floor, time = math.floor, time
 
@@ -269,7 +270,7 @@ end
 ---------------------------------------------------------------------------
 -- the window
 ---------------------------------------------------------------------------
-local W, H = 760, 560
+local W, H = 790, 560
 local window, tabs, tabButtons, current
 local flashText, flashUntil
 
@@ -358,6 +359,7 @@ end
 
 TAB.me = {
   label = "Me",
+  icon = "me",
   live = true,
   build = function(content)
     local top = mkTop(content, 118)
@@ -468,6 +470,7 @@ local memFilter, memSearch = "all", ""
 
 TAB.members = {
   label = "Members",
+  icon = "members",
   officer = true,
   build = function(content)
     local top = mkTop(content, 58)
@@ -566,6 +569,7 @@ local teamPick
 
 TAB.teams = {
   label = "Teams",
+  icon = "crest",
   live = true,
   officer = true,
   build = function(content)
@@ -696,6 +700,7 @@ end
 
 TAB.crafters = {
   label = "Crafters",
+  icon = "crafters",
   officer = true,
   build = function(content)
     local top = mkTop(content, 34)
@@ -779,6 +784,7 @@ TAB.crafters = {
 ---------------------------------------------------------------------------
 TAB.raids = {
   label = "Raids",
+  icon = "raids",
   officer = true,
   build = function(content)
     local top = mkTop(content, 34)
@@ -851,6 +857,7 @@ local syncMode, probeText = "export", nil
 
 TAB.sync = {
   label = "Sync",
+  icon = "sync",
   live = true,
   officer = true,
   build = function(content)
@@ -943,12 +950,51 @@ TAB.sync = {
 }
 
 ---------------------------------------------------------------------------
+-- tab: Help
+---------------------------------------------------------------------------
+TAB.help = {
+  label = "Help",
+  icon = "help",
+  build = function(content)
+    local L = mkList(content, 0)
+    return {
+      Refresh = function()
+        local api = A()
+        L:Reset()
+        L:Header("What this addon does")
+        L:Note("Everyone who runs it quietly shares professions, recipes and gear with the guild officers.")
+        L:Note("Officers use that to see who can craft what, who is ready to raid, and to plan teams.")
+        L:Header("Is it working?")
+        L:Note("Open the Me tab. A green banner means an officer has your latest info.")
+        L:Note("Amber means it is on its way, or no officer is online yet. It sends by itself; you can leave it.")
+        L:Note("Press Share now on the Me tab if you want to hurry it.")
+        L:Header("Keeping recipes up to date")
+        L:Note("Open each profession window once (your professions book, then click the profession).")
+        L:Note("After that, new recipes are picked up by themselves. Fishing, Herbalism and Skinning need nothing.")
+        L:Header("Commands")
+        L:Note(acc("/dsa") .. "  open or close this window        " .. acc("/dsa role tank|healer|dps") .. "  set your role")
+        L:Note(acc("/dsa spec <name>") .. "  set your spec        " .. acc("/dsa main <character>") .. "  mark this character as an alt")
+        if api.iAmOfficer() then
+          L:Note(acc("/dsa snap") .. "  log raid attendance now        " .. acc("/dsa probe") .. "  report what this game client supports")
+          L:Header("Officers")
+          L:Note("The Sync tab moves data to and from the Guild Hub spreadsheet, with numbered steps.")
+          L:Note("Only one officer needs to load the sheet. The others receive it automatically.")
+        end
+        L:Header("Colors and crest")
+        L:Note("The banner colors and crest follow the guild's active tabard, so they change when the tabard does.")
+        L:Finish()
+      end,
+    }
+  end,
+}
+
+---------------------------------------------------------------------------
 -- build the frame
 ---------------------------------------------------------------------------
 local function tabsFor()
   local out = {}
   local officer = A().iAmOfficer()
-  local order = { "me", "members", "teams", "crafters", "raids", "sync" }
+  local order = { "me", "members", "teams", "crafters", "raids", "sync", "help" }
   for _, id in ipairs(order) do
     if not TAB[id].officer or officer then out[#out + 1] = id end
   end
@@ -986,7 +1032,7 @@ local function layoutTabs()
     local b = tabButtons[i]
     if not b then
       b = CreateFrame("Button", nil, window)
-      b:SetSize(104, 28)
+      b:SetSize(106, 30)
       b.bg = solid(b, "BACKGROUND", pal.row, 1)
       b.bg:SetAllPoints()
       b.sel = solid(b, "ARTWORK", pal.trim, 1)
@@ -995,17 +1041,21 @@ local function layoutTabs()
       b.sel:SetHeight(3)
       b.hl = solid(b, "HIGHLIGHT", pal.rowHi, 0.7)
       b.hl:SetAllPoints()
+      b.icon = b:CreateTexture(nil, "OVERLAY")
+      b.icon:SetSize(20, 20)
+      b.icon:SetPoint("LEFT", 8, 0)
       b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-      b.text:SetPoint("CENTER", 0, 1)
+      b.text:SetPoint("LEFT", b.icon, "RIGHT", 5, 0)
       tabButtons[i] = b
     end
     b.id = id
     b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", window, "TOPLEFT", x, -94)
+    b:SetPoint("TOPLEFT", window, "TOPLEFT", x, -92)
     b.text:SetText(TAB[id].label)
+    b.icon:SetTexture(MEDIA .. (TAB[id].icon or "crest"))
     b:SetScript("OnClick", function() selectTab(id) end)
     b:Show()
-    x = x + 106
+    x = x + 108
   end
   window.tabBar:SetShown(#ids > 1)
   for _, b in ipairs(tabButtons) do if b:IsShown() then b:SetShown(#ids > 1) end end
