@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: |cff66ccffDalaran Sharp|r Assistant
-## Notes: Dalaran Sharp guild addon. Everyone: quietly shares professions, recipes and gear with the officers. Officers: guild panel and Guild Hub spreadsheet sync. Type /dsa
+## Notes: Dalaran Sharp guild addon. Everyone: quietly shares professions, recipes and item level with the officers. Officers: guild panel and Guild Hub spreadsheet sync. Type /dsa
 ## Author: Jug
 ## IconTexture: Interface\AddOns\DalaranSharpAssistant\icon
 ## Version: 2.1.0

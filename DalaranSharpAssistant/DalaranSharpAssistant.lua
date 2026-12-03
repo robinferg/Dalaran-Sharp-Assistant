@@ -1,5 +1,5 @@
 -- Dalaran Sharp Assistant (one addon for the whole guild)
---   every member : quietly shares their professions, recipes and gear with the officers
+--   every member : quietly shares their professions, recipes and item level with the officers
 --   officers     : the full window below, plus the desktop helper upload
 --   game -> sheet : /dsa > Export, paste into Guild Hub > Import from addon
 --   sheet -> game : Guild Hub > Copy for addon, paste into /dsa > Import
@@ -106,15 +106,7 @@ local function scanSpec(p)
 end
 
 local function scanGear(p)
-  local gear = {}
-  for _, slot in ipairs(GEAR_SLOTS) do
-    local link = GetInventoryItemLink("player", slot)
-    if link and not secret(link) then
-      local id, name = link:match("item:(%d+)"), link:match("%[(.-)%]")
-      if id then gear[#gear + 1] = { slot = slot, id = tonumber(id), name = name or "" } end
-    end
-  end
-  p.gear = gear
+  p.gear = {} -- the item list is no longer shared: Warcraft Logs already has gear. Only item level is kept.
   if GetAverageItemLevel then
     local _, equipped = GetAverageItemLevel()
     if equipped and not secret(equipped) then p.ilvl = floor(equipped + 0.5) end
@@ -260,9 +252,6 @@ local function packProfile(p)
     local prof = p.profs[name]
     parts[#parts + 1] = tconcat({ "P", clean(name), prof.skill or 0, prof.max or 0, tconcat(prof.recipes or {}, ",") }, ";")
   end
-  local gear = {}
-  for _, g in ipairs(p.gear or {}) do gear[#gear + 1] = g.slot .. "=" .. g.id .. "=" .. clean(g.name) end
-  parts[#parts + 1] = "E;" .. tconcat(gear, ",")
   return tconcat(parts, "~")
 end
 
@@ -873,9 +862,6 @@ local function buildExport()
       for _, id in ipairs(info.recipes or {}) do list[#list + 1] = recipeName(id) end
       add("P", clean(name), clean(prof), info.skill or 0, info.max or 0, tconcat(list, ";"), info.t or 0)
     end
-    local gear = {}
-    for _, g in ipairs(p.gear or {}) do gear[#gear + 1] = (SLOT_NAMES[g.slot] or g.slot) .. "=" .. g.id .. "=" .. clean(g.name) end
-    if #gear > 0 then add("E", clean(name), tconcat(gear, ";")) end
   end
   for name, seen in pairs(DB.seen) do
     if not listed[name] and inGuild[name] and seen.role then
@@ -1160,7 +1146,7 @@ local function buildMineView()
   local function add(text) out[#out + 1] = text or "" end
   add("|cfff5c542Shared with your guild officers|r")
   add("  " .. me .. ", level " .. (p.level or "?") .. " " .. (p.spec ~= "" and p.spec or "") .. " " .. (p.class or ""))
-  add("  Gear, item level and professions are sent automatically. Nothing else leaves the game.")
+  add("  Professions, recipes and item level are sent automatically. Nothing else leaves the game.")
   add()
   add("|cfff5c542Professions|r")
   local names = {}

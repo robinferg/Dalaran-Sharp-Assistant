@@ -467,12 +467,10 @@ TAB.me = {
             { x = 360, w = 360, t = status },
           })
         end
-        L:Header("Gear", "shared automatically")
-        L:Note(string.format("%d items worn, item level %s. Updates by itself when you change gear.", #(p.gear or {}), tostring(p.ilvl or "?")))
         L:Header("How this works")
-        L:Note("1. This addon quietly sends your professions, recipes and gear to the guild officers.")
+        L:Note("1. This addon quietly sends your professions, recipes and item level to the guild officers.")
         L:Note("2. The banner above turns green when an officer confirms they got it.")
-        L:Note("3. Learn a recipe or change gear and it updates on its own. Nothing else leaves the game.")
+        L:Note("3. Learn a recipe and it updates on its own. Nothing else leaves the game. (Gear comes from Warcraft Logs.)")
         L:Finish()
       end,
     }
@@ -981,7 +979,7 @@ TAB.help = {
         local api = A()
         L:Reset()
         L:Header("What this addon does")
-        L:Note("Everyone who runs it quietly shares professions, recipes and gear with the guild officers.")
+        L:Note("Everyone who runs it quietly shares professions, recipes and item level with the guild officers.")
         L:Note("Officers use that to see who can craft what, who is ready to raid, and to plan teams.")
         L:Header("Is it working?")
         L:Note("Open the Me tab. A green banner means an officer has your latest info.")

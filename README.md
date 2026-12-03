@@ -2,7 +2,7 @@
 
 Guild addon for WoW Forever (Dalaran Sharp).
 
-- **Everyone:** installs the addon; it quietly shares professions, recipes and gear with the officers over the guild channel.
+- **Everyone:** installs the addon; it quietly shares professions, recipes and item level with the officers over the guild channel.
 - **Officers:** `/dsa` opens the guild panel (Guild view, Import, Export, Attendance) and syncs with the Guild Hub spreadsheet.
 
 ## Install
