@@ -772,9 +772,28 @@ end
 
 local craftProf
 
-local function whisperCrafter(name, recipeName)
+-- A clickable link to the recipe: the item it makes when we know it, otherwise the recipe spell itself.
+local function recipeLink(e)
+  local ri = A().recipeInfo(e.id) or {}
+  if ri.item then
+    local nm = A().itemName(ri.item) or e.name
+    return "|cffffffff|Hitem:" .. ri.item .. "::::::::|h[" .. nm .. "]|h|r"
+  elseif e.id then
+    return "|cff71d5ff|Hspell:" .. e.id .. "|h[" .. e.name .. "]|h|r"
+  end
+  return e.name
+end
+
+local WHISPER_LINES = {
+  "Hey %s, are you able to make %s? Happy to bring the mats and tip.",
+  "Hi %s! Saw you can craft %s. Any chance you could make one for me?",
+  "Hey %s, got a minute to craft %s? I'll send the materials over.",
+}
+
+local function whisperCrafter(name, e)
   if not name then return end
-  local msg = "Hi! Could you craft " .. recipeName .. " for me? Happy to bring the materials."
+  local first = (name:match("^(%S+)") or name)
+  local msg = string.format(WHISPER_LINES[math.random(#WHISPER_LINES)], first, recipeLink(e))
   local ok = pcall(function()
     local eb = ChatEdit_ChooseBoxForSend and ChatEdit_ChooseBoxForSend()
     if not eb then error("no chat box") end
@@ -866,11 +885,11 @@ TAB.crafters = {
     local function askMenu(owner, e)
       local on = onlineCrafters(e)
       if #on == 0 then flash("Nobody who crafts " .. e.name .. " is online right now.", true) return end
-      if #on == 1 or not (MenuUtil and MenuUtil.CreateContextMenu) then whisperCrafter(on[1].name, e.name) return end
+      if #on == 1 or not (MenuUtil and MenuUtil.CreateContextMenu) then whisperCrafter(on[1].name, e) return end
       MenuUtil.CreateContextMenu(owner, function(_, root)
         root:CreateTitle("Whisper a crafter of " .. e.name)
         for _, w in ipairs(on) do
-          root:CreateButton(w.name .. "  (" .. w.skill .. ")", function() whisperCrafter(w.name, e.name) end)
+          root:CreateButton(w.name .. "  (" .. w.skill .. ")", function() whisperCrafter(w.name, e) end)
         end
       end)
     end
