@@ -8,3 +8,4 @@
 ## AllowLoadGameType: camelot
 
 DalaranSharpAssistant.lua
+UI.lua

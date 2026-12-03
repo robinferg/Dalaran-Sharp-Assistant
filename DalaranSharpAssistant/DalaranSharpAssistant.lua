@@ -5,7 +5,7 @@
 --   sheet -> game : Guild Hub > Copy for addon, paste into /dsa > Import
 --   officer -> officer : sheet data is passed on automatically over the guild channel
 -- This addon never hooks or modifies Blizzard code.
-local ADDON = ...
+local ADDON, ns = ...
 local VERSION = "2.1.0"
 local PREFIX = "DSHUB"
 local CHUNK = 220
@@ -296,6 +296,7 @@ end
 -- sharing between guild members
 ---------------------------------------------------------------------------
 local queue, partial, asked, answered, askedMissing = {}, {}, {}, {}, {}
+local acked = {} -- [member] = { hash, t }: the last receipt an officer sent for that member
 local onHubMessage -- defined further down, with the spreadsheet data code
 local lastFullSend, lastHello, helloHash, tokens = 0, 0, nil, 4
 
@@ -321,6 +322,18 @@ local function pump()
 end
 
 local function enqueue(text) queue[#queue + 1] = { text = text, t = time() } end
+
+-- An officer who has received (or already holds) a member's latest info tells them so,
+-- so the member can see it worked. Only one officer needs to answer: the others hear it and stay quiet.
+local function ackLater(target, hash, window)
+  if not iAmOfficer() or not target or not hash then return end
+  C_Timer.After(1 + math.random() * 5, function()
+    local a = acked[target]
+    if a and a.hash == hash and time() - a.t < (window or 120) then return end
+    acked[target] = { hash = hash, t = time() }
+    enqueue("K^" .. target .. "^" .. hash)
+  end)
+end
 
 local function myHash() return checksum(packProfile(DB.profiles[me])) end
 
@@ -348,11 +361,11 @@ local function onAddonMessage(prefix, text, channel, sender)
   if not sender or sender == me then return end
   local kind, rest = text:match("^(%u)%^(.*)$")
   -- Members only ever answer a request for their own data; officers collect everything.
-  if kind ~= "Q" and not iAmOfficer() then return end
+  if kind ~= "Q" and kind ~= "K" and not iAmOfficer() then return end
   if kind == "V" or kind == "W" or kind == "Y" then return onHubMessage(kind, rest, sender) end
   if kind == "H" then
     local known = DB.profiles[sender]
-    if known and known.hash == rest then known.seen = time() return end
+    if known and known.hash == rest then known.seen = time() ackLater(sender, rest, 1500) return end
     C_Timer.After(3 + math.random() * 9, function()
       local now = DB.profiles[sender]
       if (now and now.hash == rest) or partial[sender] or (asked[sender] and time() - asked[sender] < 60) then return end
@@ -414,7 +427,14 @@ local function onAddonMessage(prefix, text, channel, sender)
       if ok and p then
         p.hash, p.seen = checksum(data), time()
         DB.profiles[sender] = p
+        ackLater(sender, p.hash, 120)
       end
+    end
+  elseif kind == "K" and isOfficer(sender) then
+    local target, hash = rest:match("^(.-)%^(%w+)$")
+    if target then
+      acked[target] = { hash = hash, t = time() }
+      if target == me then DB.my.ack = { by = sender, t = time(), hash = hash } end
     end
   end
 end
@@ -1167,122 +1187,62 @@ local function buildMineView()
 end
 
 ---------------------------------------------------------------------------
--- window: Export | Import | Guild
+-- window: all drawing lives in UI.lua; this hands it what it needs
 ---------------------------------------------------------------------------
-local window
-local view = "export"
-local TITLE = "|cff66ccffDalaran Sharp Assistant|r  "
+ns.api = {
+  DB = function() return DB end,
+  me = function() return me end,
+  hub = function() return hub end,
+  online = function() return online end,
+  known = function() return known end,
+  iAmOfficer = iAmOfficer,
+  isOfficer = isOfficer,
+  canon = canon,
+  say = say,
+  secret = secret,
+  scanSelf = scanSelf,
+  scanTradeSkill = scanTradeSkill,
+  scanRoster = scanRoster,
+  staleProfessions = staleProfessions,
+  recipeName = recipeName,
+  buildExport = buildExport,
+  buildProbe = buildProbe,
+  importSheet = importSheet,
+  announceHub = announceHub,
+  logAttendance = logAttendance,
+  myHash = myHash,
+  noWindow = NO_WINDOW,
+  staleDays = STALE_DAYS,
+  version = VERSION,
+  classHex = CLASS_HEX,
+  instanceKind = instanceKind,
+  shareNow = function()
+    lastFullSend, lastHello, helloHash = 0, 0, nil
+    scanSelf()
+    sendHello()
+    sendFull()
+  end,
+  setRole = function(role)
+    DB.my.role = role
+    scanSelf()
+    lastHello, helloHash = 0, nil
+    sendHello()
+  end,
+  officersOnline = function()
+    for name, rank in pairs(known) do
+      if rank <= OFFICER_RANK and online[name] and name ~= me then return true end
+    end
+    return false
+  end,
+}
 
 local function showWindow(newView, text)
-  if not window then
-    local f = CreateFrame("Frame", "DalaranSharpAssistantWindow", UIParent, "BackdropTemplate")
-    f:SetSize(620, 460)
-    f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
-    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    f:SetBackdropColor(0.04, 0.05, 0.09, 0.96)
-    f:SetBackdropBorderColor(0.4, 0.8, 1, 1)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-
-    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.title:SetPoint("TOPLEFT", 16, -14)
-    f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.status:SetPoint("TOPLEFT", 16, -40)
-    f.status:SetPoint("RIGHT", -16, 0)
-    f.status:SetJustifyH("LEFT")
-    f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.hint:SetPoint("BOTTOMLEFT", 16, 44)
-    f.hint:SetPoint("RIGHT", -16, 0)
-    f.hint:SetJustifyH("LEFT")
-
-    local scroll = CreateFrame("ScrollFrame", "DalaranSharpAssistantScroll", f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 16, -74)
-    scroll:SetPoint("BOTTOMRIGHT", -36, 66)
-    local edit = CreateFrame("EditBox", nil, scroll)
-    edit:SetMultiLine(true)
-    edit:SetAutoFocus(false)
-    edit:SetFontObject(ChatFontSmall)
-    edit:SetWidth(560)
-    edit:SetMaxLetters(0)
-    edit:SetScript("OnEscapePressed", function() f:Hide() end)
-    scroll:SetScrollChild(edit)
-    f.edit = edit
-
-    local function button(text, width, point, x, y, onClick)
-      local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-      b:SetSize(width, 24)
-      b:SetPoint(point, x, y)
-      b:SetText(text)
-      b:SetScript("OnClick", onClick)
-      return b
-    end
-    f.bGuild = button("Guild", 70, "TOPRIGHT", -16, -10, function() showWindow("guild") end)
-    f.bImport = button("Import", 70, "TOPRIGHT", -90, -10, function() showWindow("import") end)
-    f.bExport = button("Export", 70, "TOPRIGHT", -164, -10, function() showWindow("export") end)
-    f.action = button("Select all", 190, "BOTTOMLEFT", 16, 14, function()
-      if view == "import" then
-        local ok, err = importSheet(edit:GetText() or "")
-        if ok then
-          say("spreadsheet data imported. Sharing it with the other officers now.")
-          announceHub()
-          showWindow("guild")
-        else
-          say("|cffff6b6b" .. (err or "Import failed.") .. "|r")
-        end
-      else
-        edit:SetFocus()
-        edit:HighlightText()
-      end
-    end)
-    f.bAttend = button("Log raid attendance", 190, "BOTTOMLEFT", 214, 14, function()
-      if logAttendance("Manual check", false, true) then say("Attendance logged for " .. GetNumGroupMembers() .. " raiders.") else say("You need to be in a raid group (not a battleground) to log attendance.") end
-    end)
-    button("Close", 120, "BOTTOMRIGHT", -16, 14, function() f:Hide() end)
-    window = f
-  end
-  view = newView or view
-  local f = window
-  local officer = iAmOfficer()
-  if not officer and view ~= "probe" then view = "mine" end -- members only ever see their own data
-  for _, b in ipairs({ f.bGuild, f.bImport, f.bExport, f.bAttend }) do b:SetShown(officer) end
-  f.action:SetShown(view ~= "mine")
-  f.action:SetText(view == "import" and "Import pasted text" or "Select all")
-  if view == "mine" then
-    f.title:SetText(TITLE .. "my data")
-    f.status:SetText("What your guild officers can see from you. Open a profession window once and it is shared for you.")
-    f.hint:SetText("Nothing to copy or paste. You can close this window.")
-    f.edit:SetText(buildMineView())
-  elseif view == "probe" then
-    f.title:SetText(TITLE .. "probe")
-    f.status:SetText("Press Ctrl+C and paste this to Claude. It lists what this game client supports.")
-    f.hint:SetText("Nothing here is sent anywhere. It only leaves the game if you paste it.")
-    f.edit:SetText(text or "")
-  elseif view == "import" then
-    f.title:SetText(TITLE .. "import from sheet")
-    f.status:SetText("In the sheet choose  Guild Hub > Copy for addon.  Click in the box below, press Ctrl+V, then press Import pasted text.")
-    f.hint:SetText("Only one officer needs to do this. Everyone else running the addon receives it.")
-    f.edit:SetText("")
-  elseif view == "guild" then
-    f.title:SetText(TITLE .. "guild")
-    f.status:SetText("Teams, crafters and assignments from the spreadsheet.  [T] tank  [H] healer  [D] dps  (off) offline")
-    f.hint:SetText("Change anything in the sheet, then Copy for addon and Import again to refresh this.")
-    f.edit:SetText(buildGuildView())
+  if ns.UI and ns.UI.Show then
+    local ok, err = pcall(ns.UI.Show, newView, text)
+    if not ok then say("|cffff6b6bwindow error: " .. tostring(err) .. "|r") end
   else
-    view = "export"
-    f.title:SetText(TITLE .. "export to sheet")
-    f.hint:SetText("Press Ctrl+C, then in the sheet use  Guild Hub > Import from addon  and paste.")
-    local export, shared = buildExport()
-    f.status:SetText(string.format("Roster: |cffffffff%d|r members   Characters with detail: |cffffffff%d|r   Boss pulls: |cffffffff%d|r   Drops: |cffffffff%d|r", #(DB.roster or {}), shared, #DB.attendance, #DB.loot))
-    f.edit:SetText(export)
+    say("the window file (UI.lua) did not load.")
   end
-  f:Show()
-  f.edit:SetFocus()
-  if view == "export" or view == "probe" then f.edit:HighlightText() else f.edit:SetCursorPosition(0) end
-  if view == "mine" then f.edit:ClearFocus() end
 end
 
 ---------------------------------------------------------------------------
@@ -1297,7 +1257,7 @@ SlashCmdList.DSASSISTANT = function(input)
     if QueryGuildRecipes then pcall(QueryGuildRecipes) end
     pcall(scanGuildSkills)
     pcall(scanTradeSkill)
-    showWindow(cmd == "" and (hub and "guild" or "export") or cmd)
+    showWindow(cmd ~= "" and cmd or nil)
     remindStale(true)
   elseif cmd == "spec" then
     DB.my.spec = arg ~= "" and arg or nil
@@ -1319,7 +1279,7 @@ SlashCmdList.DSASSISTANT = function(input)
     DB.attendance, DB.loot = {}, {}
     say("Attendance and loot logs cleared.")
   else
-    say("/dsa  opens the window (/hub and /sharp work too). Members see their own shared data; officers get Export, Import and Guild views.")
+    say("/dsa  opens the window (/hub and /sharp work too). Everyone sees what they share; officers also get Members, Teams, Crafters, Raids and Sync.")
     say("/dsa spec <name>,  /dsa role tank|healer|dps,  /dsa main <character>")
     say("/dsa snap  logs raid attendance now,  /dsa clearlogs  empties the logs")
     say("/dsa probe  reports what this game client supports")
@@ -1353,6 +1313,7 @@ function handlers.PLAYER_LOGIN()
   loadHub()
   scanSelf()
   pcall(scanRoster)
+  if ns.UI and ns.UI.Init then pcall(ns.UI.Init) end
   C_Timer.NewTicker(1.2, pump)
   C_Timer.After(20, function() scanSelf() pcall(scanTradeSkill) sendHello() announceHub() end)
   C_Timer.After(45, function() if not InCombatLockdown() then pcall(remindStale) end end)
