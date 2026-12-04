@@ -6,7 +6,7 @@
 --   officer -> officer : sheet data is passed on automatically over the guild channel
 -- This addon never hooks or modifies Blizzard code.
 local ADDON, ns = ...
-local VERSION = "2.3.0"
+local VERSION = "2.3.1"
 local PREFIX = "DSHUB"
 local CHUNK = 220
 local LOOT_MIN_QUALITY = 4 -- epic and above
@@ -519,7 +519,7 @@ local function scanRoster()
         local y, m, d = GetGuildRosterLastOnline(i)
         days = (y or 0) * 365 + (m or 0) * 30 + (d or 0)
       end
-      roster[#roster + 1] = { name = name, rank = rank, rankIndex = rankIndex, level = level, class = classLocal or classFile, note = note, officerNote = officerNote, days = days }
+      roster[#roster + 1] = { name = name, rank = rank, rankIndex = rankIndex, level = level, class = classLocal or classFile, note = note, officerNote = officerNote, days = days, online = isOnline and 1 or 0 }
     end
   end
   known, online = names, here
@@ -921,7 +921,7 @@ local function buildExport()
   local inGuild = {}
   for _, m in ipairs(DB.roster or {}) do
     inGuild[m.name] = true
-    add("M", clean(m.name), clean(m.rank), m.rankIndex or 0, m.level or 0, clean(m.class), clean(m.note), clean(m.officerNote), m.days or 0)
+    add("M", clean(m.name), clean(m.rank), m.rankIndex or 0, m.level or 0, clean(m.class), clean(m.note), clean(m.officerNote), m.days or 0, m.online or 0)
   end
   local names, listed = {}, {}
   local function consider(name)
