@@ -5,8 +5,15 @@
 <title>Dalaran Sharp · Guild Hub</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1b3300">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dalaran Sharp">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
-  html,body{margin:0;height:100%;background:#1c2f00;color:#e9c79a;font-family:Segoe UI,Arial,sans-serif}
+  html,body{margin:0;height:100%;overscroll-behavior:none;background:#1c2f00;color:#e9c79a;font-family:Segoe UI,Arial,sans-serif}
   iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
   #msg{position:fixed;inset:0;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;font-size:15px;letter-spacing:.05em;background:radial-gradient(ellipse at 50% 40%,#3f6e0a,#1b3300 70%)}
   #msg img{width:96px;height:96px;border-radius:18px}
@@ -18,5 +25,19 @@
 <div id="msg"><img src="favicon.png" alt=""><span>Opening the Dalaran Sharp Hub…</span></div>
 <iframe id="hub" onload="this.className='ready';document.getElementById('msg').style.display='none'" title="Dalaran Sharp Guild Hub" allow="clipboard-write"
   src="https://script.google.com/macros/s/AKfycbw0Wjp06ilTLQVnWoiNTrLj8fIk2QiO72AmGY1i8lNPB2qo9fmitz6HYX2p1wrLLHhwfg/exec"></iframe>
+<script>
+// Remembers the guild password on this device. The Hub page inside the frame asks for it and hands it back.
+window.addEventListener('message', function (e) {
+  if (!(e.origin === 'https://script.google.com' || /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(e.origin))) return;
+  var d = e.data;
+  if (!d || typeof d !== 'object') return;
+  try {
+    if (d.dsp === 'ready') { var p = localStorage.getItem('dsp'); if (p) e.source.postMessage({ dsp: 'pw', pw: p }, e.origin); }
+    else if (d.dsp === 'save' && typeof d.pw === 'string' && d.pw.length < 200) localStorage.setItem('dsp', d.pw);
+    else if (d.dsp === 'clear') localStorage.removeItem('dsp');
+  } catch (x) {}
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+</script>
 </body>
 </html>
