@@ -8,12 +8,15 @@
 <style>
   html,body{margin:0;height:100%;background:#1c2f00;color:#e9c79a;font-family:Segoe UI,Arial,sans-serif}
   iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
-  #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:-1;font-size:15px;letter-spacing:.04em}
+  #msg{position:fixed;inset:0;display:flex;flex-direction:column;gap:18px;align-items:center;justify-content:center;font-size:15px;letter-spacing:.05em;background:radial-gradient(ellipse at 50% 40%,#3f6e0a,#1b3300 70%)}
+  #msg img{width:96px;height:96px;border-radius:18px}
+  iframe{opacity:0;transition:opacity .25s}
+  iframe.ready{opacity:1}
 </style>
 </head>
 <body>
-<div id="msg">Loading the Dalaran Sharp Hub…</div>
-<iframe id="hub" title="Dalaran Sharp Guild Hub" allow="clipboard-write"
+<div id="msg"><img src="favicon.png" alt=""><span>Opening the Dalaran Sharp Hub…</span></div>
+<iframe id="hub" onload="this.className='ready';document.getElementById('msg').style.display='none'" title="Dalaran Sharp Guild Hub" allow="clipboard-write"
   src="https://script.google.com/macros/s/AKfycbw0Wjp06ilTLQVnWoiNTrLj8fIk2QiO72AmGY1i8lNPB2qo9fmitz6HYX2p1wrLLHhwfg/exec"></iframe>
 </body>
 </html>
