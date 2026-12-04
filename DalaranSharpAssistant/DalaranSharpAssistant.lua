@@ -6,7 +6,7 @@
 --   officer -> officer : sheet data is passed on automatically over the guild channel
 -- This addon never hooks or modifies Blizzard code.
 local ADDON, ns = ...
-local VERSION = "2.2.0"
+local VERSION = "2.3.0"
 local PREFIX = "DSHUB"
 local CHUNK = 220
 local LOOT_MIN_QUALITY = 4 -- epic and above
@@ -222,8 +222,12 @@ local function cacheRecipe(id, r)
       if #mats > 0 then c.m = mats end
     end
   end
+  if not c.d and C_Spell and C_Spell.GetSpellDescription then
+    local d = try(C_Spell.GetSpellDescription, id)
+    if type(d) == "string" and not secret(d) and d ~= "" then c.d = d end
+  end
   c.done = (c.i and c.m) and true or nil
-  if c.ic or c.i or c.m then DB.recipeCache[id] = c end
+  if c.ic or c.i or c.m or c.d then DB.recipeCache[id] = c end
   return c
 end
 
@@ -240,7 +244,7 @@ local function recipeInfo(id)
     if C_Spell and C_Spell.GetSpellTexture then icon = try(C_Spell.GetSpellTexture, id) end
     if not icon and GetSpellTexture then icon = try(GetSpellTexture, id) end
   end
-  return { icon = icon, item = c and c.i, mats = c and c.m or {} }
+  return { icon = icon, item = c and c.i, mats = c and c.m or {}, desc = c and c.d }
 end
 
 -- Records the recipes I know, or the recipes of the guild member whose
@@ -893,6 +897,20 @@ local function recipeName(id)
   return "Recipe " .. id
 end
 
+-- What the Hub shows on hover: "description~2*Mat one|1*Mat two". Empty when the game has not told us yet.
+local function recipeDetail(id)
+  if type(id) ~= "number" then return "" end
+  local ri = recipeInfo(id) or {}
+  local desc = clean(ri.desc or ""):gsub("#", " ")
+  local mats = {}
+  for _, m in ipairs(ri.mats or {}) do
+    local nm = itemName(m[1])
+    if nm then mats[#mats + 1] = (tonumber(m[2]) or 1) .. "*" .. (clean(nm):gsub("#", " ")) end
+  end
+  if desc == "" and #mats == 0 then return "" end
+  return desc .. "~" .. tconcat(mats, "|")
+end
+
 local function buildExport()
   scanSelf()
   local out = {}
@@ -927,7 +945,8 @@ local function buildExport()
     add("C", clean(name), clean(p.class), p.level or 0, clean(p.spec), clean(p.role), p.ilvl or 0, "", p.seen or 0, source)
     for prof, info in pairs(profs) do
       local list = {}
-      for _, id in ipairs(info.recipes or {}) do list[#list + 1] = recipeName(id) .. (type(id) == "number" and ("#" .. id) or "") end
+      for _, id in ipairs(info.recipes or {}) do local d = recipeDetail(id)
+        list[#list + 1] = recipeName(id) .. (type(id) == "number" and ("#" .. id .. (d ~= "" and ("#" .. d) or "")) or "") end
       add("P", clean(name), clean(prof), info.skill or 0, info.max or 0, tconcat(list, ";"), info.t or 0)
     end
   end
