@@ -11,7 +11,58 @@ local ICON = MEDIA .. "crest"
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 local floor, time = math.floor, time
 
+-- inline icons: the game's own art only (class sheet, trade skill icons, ready-check marks)
+local PROF_ICON = { alchemy = "Trade_Alchemy", blacksmithing = "Trade_BlackSmithing", cooking = "INV_Misc_Food_15", enchanting = "Trade_Engraving",
+  engineering = "Trade_Engineering", firstaid = "Spell_Holy_SealOfSacrifice", fishing = "Trade_Fishing", herbalism = "Trade_Herbalism",
+  leatherworking = "Trade_LeatherWorking", mining = "Trade_Mining", skinning = "INV_Misc_Pelt_Wolf_01", tailoring = "Trade_Tailoring" }
+local function r0(x) return floor(x + 0.5) end
+local function classIcon(class, size)
+  size = size or 14
+  local k = tostring(class or ""):upper():gsub("%s", "")
+  local c = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[k]
+  if not c then return "" end
+  return string.format("|TInterface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES:%d:%d:0:0:256:256:%d:%d:%d:%d|t ", size, size, r0(c[1] * 256), r0(c[2] * 256), r0(c[3] * 256), r0(c[4] * 256))
+end
+local function profIcon(prof, size)
+  local k = tostring(prof or ""):lower():gsub("%s", "")
+  local f = PROF_ICON[k]
+  return f and string.format("|TInterface\\Icons\\%s:%d:%d:0:0:64:64:5:59:5:59|t ", f, size or 14, size or 14) or ""
+end
+local function roleIcon() return "" end
+local function mark(path, size) size = size or 14 return "|T" .. path .. ":" .. size .. ":" .. size .. "|t" end
+-- ledger fonts: dark ink on parchment, the quest-title face for headings
+local BODY = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+local MORPH = "Fonts\\MORPHEUS.ttf"
+if QuestTitleFont and QuestTitleFont.GetFont then
+  local ok, file = pcall(QuestTitleFont.GetFont, QuestTitleFont)
+  if ok and type(file) == "string" and file ~= "" then MORPH = file end
+end
+local function mkFont(name, file, size, r, g, b)
+  local f = CreateFont(name)
+  f:CopyFontObject(GameFontHighlightSmall)
+  pcall(f.SetFont, f, file, size, "")
+  f:SetTextColor(r, g, b)
+  f:SetShadowOffset(0, 0)
+  f:SetShadowColor(0, 0, 0, 0)
+end
+mkFont("DSA_Row", BODY, 12, 0.17, 0.11, 0.05)
+mkFont("DSA_Body", BODY, 13, 0.17, 0.11, 0.05)
+mkFont("DSA_Small", BODY, 11, 0.40, 0.30, 0.18)
+mkFont("DSA_Btn", BODY, 12, 0.20, 0.11, 0.02)
+mkFont("DSA_Head", MORPH, 18, 0.30, 0.13, 0.04)
+mkFont("DSA_Nav", MORPH, 16, 0.22, 0.13, 0.05)
+mkFont("DSA_Title", MORPH, 26, 0.24, 0.11, 0.03)
+
 local function A() return ns.api end
+-- the game's own book sounds, and a soft fade, so the ledger feels handled
+local SND = { open = "IG_SPELLBOOK_OPEN", close = "IG_SPELLBOOK_CLOSE", page = "IG_ABILITY_PAGE_TURN", click = "IG_MAINMENU_OPTION_CHECKBOX_ON" }
+local function snd(k)
+  local id = SOUNDKIT and SOUNDKIT[SND[k] or ""]
+  if id and PlaySound then pcall(PlaySound, id) end
+end
+local function fadeIn(frame, secs)
+  if UIFrameFadeIn then pcall(UIFrameFadeIn, frame, secs or 0.25, 0, 1) end
+end
 local function DB() return A().DB() end
 
 ---------------------------------------------------------------------------
@@ -99,36 +150,113 @@ local function buildPalette()
   pal.panel = mix(mix(theme.bg, { 0, 0, 0 }, 0.88), { 0.05, 0.05, 0.08 }, 0.4)
   pal.row = mix(pal.panel, { 1, 1, 1 }, 0.05)
   pal.rowHi = mix(pal.panel, pal.accent, 0.28)
-  pal.head = "ffd100" -- the game's own title gold, easy to read on any banner
-  pal.acc = hex(pal.accent)
+  -- the ledger: cover leather and ribbons from the tabard, trim from its second color
+  local function sat(c) return math.max(c[1], c[2], c[3]) - math.min(c[1], c[2], c[3]) end
+  local emblemLed = sat(theme.emblem) > 0.15
+  local coverBase = emblemLed and theme.emblem or theme.bg
+  local trimBase = emblemLed and theme.bg or theme.border
+  if sat(trimBase) < 0.12 then trimBase = { 0.92, 0.74, 0.34 } end
+  pal.cover = mix(coverBase, { 0, 0, 0 }, 0.52)
+  pal.ribbon = mix(coverBase, { 0, 0, 0 }, 0.30)
+  local tb = math.max(trimBase[1], trimBase[2], trimBase[3], 0.01)
+  pal.gold = mix({ trimBase[1] / tb, trimBase[2] / tb, trimBase[3] / tb }, { 1, 0.86, 0.5 }, 0.35)
+  pal.wash = coverBase
+  pal.head = "5a2408"
+  pal.acc = hex(mix(coverBase, { 0, 0, 0 }, 0.62))
 end
 buildPalette()
 
 local function gold(t) return "|cff" .. pal.head .. t .. "|r" end
 local function acc(t) return "|cff" .. pal.acc .. t .. "|r" end
-local GREEN, AMBER, RED, GREY, WHITET = "|cff5be08a", "|cffffb347", "|cffff6b6b", "|cff8e9ac0", "|cffffffff"
--- the game font has no tick or dot characters, so status marks are small game textures
-local OK_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
-local BAD_ICON = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t"
-local WAIT_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:14:14|t"
--- the game font has no tick or dot characters, so status marks are small game textures
-local OK_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
-local BAD_ICON = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t"
-local WAIT_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:14:14|t"
+local GREEN, AMBER, RED, GREY, WHITET = "|cff1f6b2a", "|cff9a5a00", "|cff9c1c1c", "|cff6b5a45", "|cff2b1d0e"
+-- status marks are the game's own ready-check icons
+local OK_ICON = mark("Interface\\RAIDFRAME\\ReadyCheck-Ready", 14)
+local BAD_ICON = mark("Interface\\RAIDFRAME\\ReadyCheck-NotReady", 14)
+local WAIT_ICON = mark("Interface\\RAIDFRAME\\ReadyCheck-Waiting", 14)
+local MAYBE_ICON = mark("Interface\\COMMON\\Indicator-Yellow", 14)
 
 ---------------------------------------------------------------------------
 -- small helpers
 ---------------------------------------------------------------------------
 local function classHex(class)
-  if not class or class == "" then return "e8ecf8" end
+  if not class or class == "" then return "2b1d0e" end
   local key = tostring(class):upper():gsub("%s", "")
   local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[key]
-  if c and c.r then return hex({ c.r, c.g, c.b }) end
-  return A().classHex[key] or "e8ecf8"
+  if c and c.r then return hex({ c.r * 0.55, c.g * 0.55, c.b * 0.55 }) end
+  return "2b1d0e"
 end
 local function cname(name, class) return "|cff" .. classHex(class) .. name .. "|r" end
 
-local ROLE_TAG = { Tank = "|cff7fb3ffTank|r", Healer = "|cff5be08aHealer|r", DPS = "|cffff8f8fDPS|r" }
+local ROLE_TAG = { Tank = "|cff1f4f9cTank|r", Healer = "|cff1f6b2aHealer|r", DPS = "|cff9c1c1cDPS|r" }
+
+-- the Hub's calendar, read as days: who raids when, and who is away
+local function dayKey(t) return date("%Y-%m-%d", t) end
+local function niceDay(t) return date("%a %d %b", t) end
+local function teamsOn(hub, t)
+  local dow, out = date("%a", t), {}
+  for _, tm in ipairs(hub.teams or {}) do
+    for d in tostring(tm.name or ""):gmatch("[^/]+") do if d == dow then out[#out + 1] = tm.name end end
+  end
+  return out
+end
+local function awayOn(hub, key)
+  local out = {}
+  for _, z in ipairs(hub.away or {}) do if z.from <= key and key <= z.to then out[#out + 1] = z end end
+  return out
+end
+local function hubClass(hub, name)
+  local r = hub.byName and hub.byName[name]
+  return (r and r.class and r.class ~= "" and r.class) or (hub.classes and hub.classes[name]) or nil
+end
+local function nextRaid(hub, team)
+  for i = 0, 13 do
+    local t = time() + i * 86400
+    for _, n in ipairs(teamsOn(hub, t)) do if n == team then return t, i end end
+  end
+end
+local function signupFor(hub, t)
+  local key = dayKey(t)
+  for _, ev in ipairs(hub.signups or {}) do if (ev.at or 0) > 0 and dayKey(ev.at) == key then return ev end end
+end
+local function nextSignup(hub)
+  local best
+  for _, ev in ipairs(hub.signups or {}) do
+    if (ev.at or 0) > time() - 6 * 3600 and (not best or ev.at < best.at) then best = ev end
+  end
+  return best
+end
+local SIGN_TEXT = { yes = "signed up", maybe = "tentative", no = "declined" }
+-- officers, raid leaders and lead assistants
+local function isLead(hub)
+  local api = A()
+  if api.iAmOfficer() then return true end
+  local me = api.me()
+  for _, tm in ipairs(hub and hub.teams or {}) do
+    for _, n in ipairs(tm.leads or {}) do if n == me then return true end end
+    for _, n in ipairs(tm.assists or {}) do if n == me then return true end end
+  end
+  return false
+end
+local function groupSet()
+  local set = {}
+  if IsInRaid and IsInRaid() then
+    for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do
+      local n = A().canon((GetRaidRosterInfo(i)))
+      if n then set[n] = true end
+    end
+  end
+  return set
+end
+local function teamMembers(hub, team)
+  local out = {}
+  for _, r in ipairs(hub.roster or {}) do if r.team == team then out[#out + 1] = r end end
+  table.sort(out, function(a, b)
+    if (a.group or 9) ~= (b.group or 9) then return (a.group or 9) < (b.group or 9) end
+    return (a.name or "") < (b.name or "")
+  end)
+  return out
+end
+local function inDays(i) return i == 0 and "tonight" or i == 1 and "tomorrow" or ("in " .. i .. " days") end
 
 local function ago(t)
   if not t or t == 0 then return "never" end
@@ -162,16 +290,52 @@ local function solid(parent, layer, c, a)
   return t
 end
 
-local function button(parent, text, w, onClick, h)
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+-- a stamped plate in the tabard's trim color: left cap, stretched middle, right cap
+local plates = {}
+local function makeButton(parent, w, h)
+  local b = CreateFrame("Button", nil, parent)
   b:SetSize(w, h or 24)
+  b.L, b.M, b.R = b:CreateTexture(nil, "BACKGROUND"), b:CreateTexture(nil, "BACKGROUND"), b:CreateTexture(nil, "BACKGROUND")
+  b.L:SetPoint("TOPLEFT") b.L:SetPoint("BOTTOMLEFT") b.L:SetWidth(10)
+  b.R:SetPoint("TOPRIGHT") b.R:SetPoint("BOTTOMRIGHT") b.R:SetWidth(10)
+  b.M:SetPoint("TOPLEFT", b.L, "TOPRIGHT") b.M:SetPoint("BOTTOMRIGHT", b.R, "BOTTOMLEFT")
+  local function art(state)
+    local f = MEDIA .. state
+    b.L:SetTexture(f) b.M:SetTexture(f) b.R:SetTexture(f)
+    b.L:SetTexCoord(0, 0.08, 0, 1) b.M:SetTexCoord(0.08, 0.92, 0, 1) b.R:SetTexCoord(0.92, 1, 0, 1)
+  end
+  function b:Tint()
+    local c = self.locked and pal.ribbon or pal.gold
+    for _, t in ipairs({ self.L, self.M, self.R }) do t:SetVertexColor(c[1], c[2], c[3], 1) end
+    if self.locked then self.label:SetTextColor(1, 0.93, 0.75) else self.label:SetTextColor(0.20, 0.11, 0.02) end
+  end
+  art("gbtn_n")
+  b.label = b:CreateFontString(nil, "OVERLAY", "DSA_Btn")
+  b.label:SetPoint("CENTER", 0, 0)
+  function b:SetText(t) self.label:SetText(t) end
+  b:SetScript("OnEnter", function(s) if s:IsEnabled() then art("gbtn_h") end end)
+  b:SetScript("OnLeave", function() art("gbtn_n") end)
+  b:SetScript("OnMouseDown", function(s) if s:IsEnabled() then art("gbtn_d") s.label:SetPoint("CENTER", 0, -1) snd("click") end end)
+  b:SetScript("OnMouseUp", function(s) art("gbtn_n") s.label:SetPoint("CENTER", 0, 0) end)
+  local oldEnable, oldDisable = b.Enable, b.Disable
+  function b:Enable() oldEnable(self) self:SetAlpha(1) end
+  function b:Disable() oldDisable(self) self:SetAlpha(0.45) end
+  function b:LockHighlight() self.locked = true self:Tint() end
+  function b:UnlockHighlight() self.locked = false self:Tint() end
+  b:Tint()
+  plates[#plates + 1] = b
+  return b
+end
+
+local function button(parent, text, w, onClick, h)
+  local b = makeButton(parent, w, h or 24)
   b:SetText(text)
   b:SetScript("OnClick", onClick)
   return b
 end
 
 local function label(parent, font, justify)
-  local f = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
+  local f = parent:CreateFontString(nil, "OVERLAY", font or "DSA_Body")
   f:SetJustifyH(justify or "LEFT")
   return f
 end
@@ -200,8 +364,8 @@ local function NewList(parent)
       r.bg = solid(r, "BACKGROUND", { 1, 1, 1 }, 0)
       r.bg:SetAllPoints()
       r.hl = r:CreateTexture(nil, "HIGHLIGHT")
-      r.hl:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-      r.hl:SetBlendMode("ADD")
+      r.hl:SetTexture(WHITE)
+      r.hl:SetVertexColor(0.35, 0.2, 0.05, 0.14)
       r.hl:SetAllPoints()
       r.fs = {}
       r:SetScript("OnEnter", function(s) if s.tipFn then pcall(s.tipFn, s) elseif s.tipLines then tip(s, s.tipLines) end end)
@@ -245,10 +409,38 @@ local function NewList(parent)
       r.icon:Hide()
       r.iconBd:Hide()
     end
+    if opts.bar then
+      if not r.bar then
+        r.bar = CreateFrame("StatusBar", nil, r)
+        r.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        r.bar:SetHeight(13)
+        r.barBg = r.bar:CreateTexture(nil, "BACKGROUND")
+        r.barBg:SetTexture(WHITE)
+        r.barBg:SetVertexColor(0.25, 0.16, 0.06, 0.28)
+        r.barBg:SetPoint("TOPLEFT", -1, 1)
+        r.barBg:SetPoint("BOTTOMRIGHT", 1, -1)
+        r.barText = r.bar:CreateFontString(nil, "OVERLAY", "DSA_Small")
+        r.barText:SetPoint("CENTER", 0, 0)
+        r.barText:SetTextColor(1, 0.95, 0.8)
+        r.barText:SetShadowOffset(1, -1)
+        r.barText:SetShadowColor(0, 0, 0, 0.9)
+      end
+      r.bar:ClearAllPoints()
+      r.bar:SetPoint("LEFT", r, "LEFT", opts.bar.x, 0)
+      r.bar:SetWidth(opts.bar.w)
+      r.bar:SetMinMaxValues(0, math.max(1, opts.bar.max or 1))
+      r.bar:SetValue(math.min(opts.bar.val or 0, opts.bar.max or 1))
+      local full = (opts.bar.val or 0) >= (opts.bar.max or 1)
+      local c = full and pal.ribbon or { 0.55, 0.40, 0.18 }
+      r.bar:SetStatusBarColor(c[1], c[2], c[3], 1)
+      r.barText:SetText((opts.bar.val or 0) .. " / " .. (opts.bar.max or 0))
+      r.bar:Show()
+    elseif r.bar then
+      r.bar:Hide()
+    end
     if opts.btn then
       if not r.btn then
-        r.btn = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
-        r.btn:SetSize(104, 22)
+        r.btn = makeButton(r, 104, 22)
         r.btn:SetPoint("RIGHT", r, "RIGHT", -8, 0)
         r.btn:SetScript("OnClick", function(b) if b.fn then b.fn(b) end end)
       end
@@ -259,21 +451,22 @@ local function NewList(parent)
     elseif r.btn then
       r.btn:Hide()
     end
+    if r.line then r.line:Hide() end
     if opts.bg then
       setColor(r.bg, opts.bg, opts.bgA or 1)
     elseif self.n % 2 == 0 then
-      setColor(r.bg, { 1, 1, 1 }, 0.045)
+      setColor(r.bg, { 0.3, 0.18, 0.05 }, 0.07)
     else
       setColor(r.bg, { 0, 0, 0 }, 0)
     end
     for i, c in ipairs(cols) do
       local fs = r.fs[i]
       if not fs then
-        fs = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs = r:CreateFontString(nil, "OVERLAY", "DSA_Row")
         fs:SetWordWrap(false)
         r.fs[i] = fs
       end
-      fs:SetFontObject(_G[c.font or "GameFontHighlightSmall"] or GameFontHighlightSmall)
+      fs:SetFontObject(_G[c.font or "DSA_Row"] or DSA_Row)
       fs:ClearAllPoints()
       if c.right then fs:SetPoint("RIGHT", r, "RIGHT", -c.right, 0) else fs:SetPoint("LEFT", r, "LEFT", c.x or 6, c.y or 0) end
       fs:SetWidth(c.w or 200)
@@ -284,7 +477,7 @@ local function NewList(parent)
     for i = #cols + 1, #r.fs do r.fs[i]:Hide() end
     if opts.sub then
       if not r.subfs then
-        r.subfs = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.subfs = r:CreateFontString(nil, "OVERLAY", "DSA_Row")
         r.subfs:SetJustifyH("LEFT")
         r.subfs:SetWordWrap(false)
       end
@@ -302,13 +495,22 @@ local function NewList(parent)
   end
 
   function L:Header(text, sub)
-    local r = self:Row(26, { { x = 6, w = 400, t = gold(text), font = "GameFontNormal" }, { right = 10, w = 300, t = sub and (GREY .. sub .. "|r") or "", j = "RIGHT" } }, { bg = pal.bannerLow, bgA = 0.55 })
+    self.y = self.y + (self.y > 0 and 8 or 0)
+    local r = self:Row(30, { { x = 6, w = 400, t = gold(text), font = "DSA_Head" }, { right = 10, w = 300, t = sub and (GREY .. sub .. "|r") or "", j = "RIGHT", font = "DSA_Small" } }, { bg = { 0, 0, 0 }, bgA = 0 })
+    if not r.line then
+      r.line = r:CreateTexture(nil, "ARTWORK")
+      r.line:SetTexture(MEDIA .. "inkline")
+      r.line:SetHeight(3)
+      r.line:SetPoint("BOTTOMLEFT", 0, 0)
+      r.line:SetPoint("BOTTOMRIGHT", 0, 0)
+    end
+    r.line:Show()
     r:EnableMouse(false)
     return r
   end
 
   function L:Note(text, h)
-    local r = self:Row(h or 22, { { x = 8, w = 560, t = text } })
+    local r = self:Row(h or 22, { { x = 8, w = math.max(240, (self.child:GetWidth() or 560) - 16), t = text } })
     r:EnableMouse(false)
     return r
   end
@@ -322,7 +524,8 @@ end
 ---------------------------------------------------------------------------
 -- the window
 ---------------------------------------------------------------------------
-local W, H = 790, 560
+local W, H = 1100, 660
+local HDR = { me = "hdr_me", members = "hdr_members", teams = "hdr_teams", crafters = "hdr_crafters", raids = "hdr_raids", sync = "hdr_sync", help = "hdr_help" }
 local window, tabs, tabButtons, current
 local native, tabTemplate = false, nil
 local flashText, flashUntil
@@ -330,15 +533,19 @@ local flashText, flashUntil
 local function flash(msg, bad)
   if not window then return end
   window.flash:SetText((bad and RED or GREEN) .. msg .. "|r")
+  if window.quip then window.quip:Hide() end
   flashUntil = time() + 8
 end
 UI.Flash = flash
 
 local function refreshBanner()
   if not window then return end
-  if window.titleText then window.titleText:SetText(gold("Dalaran Sharp") .. "  " .. WHITET .. "Assistant|r") end
   local rank = select(2, GetGuildInfo and GetGuildInfo("player"))
-  window.subText:SetText((rank and (rank .. "  |  ") or "") .. (A().iAmOfficer() and "Officer tools" or "Member") .. "  |  " .. A().me())
+  if window.sideState then
+    local off = DB().my and DB().my.paused
+    window.sideState:SetText(off and (RED .. "Sharing OFF|r") or (GREEN .. "Sharing ON|r"))
+  end
+  window.subText:SetText((rank and (rank .. "  |  ") or "") .. (A().iAmOfficer() and "Officer" or "Member") .. "  |  " .. A().me())
 end
 
 local function applyTheme()
@@ -355,18 +562,15 @@ local function applyTheme()
   sc(f.edgeB, pal.edge, 1)
   sc(f.crestFill, theme.bg, 1)
   sc(f.crestEm, theme.emblem, 1)
+  sc(f.cover, pal.cover, 1)
+  for _, t in ipairs(f.goldBits or {}) do setColor(t, pal.gold, t.a or 1) end
+  for _, b in ipairs(plates) do b:Tint() end
   for _, t in ipairs(tabButtons or {}) do
-    if native then
-      if t:IsShown() then
-        if t.id == current then
-          if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, t) end
-        elseif PanelTemplates_DeselectTab then
-          pcall(PanelTemplates_DeselectTab, t)
-        end
-      end
-    else
-      if t.sel then t.sel:SetShown(t.id == current) end
-      if t.bg then setColor(t.bg, t.id == current and pal.rowHi or pal.row, 1) end
+    if t:IsShown() then
+      local on = t.id == current
+      t.ribbon:SetShown(on)
+      setColor(t.ribbon, pal.ribbon, 1)
+      if on then t.text:SetTextColor(1, 0.93, 0.75) t.num:SetTextColor(1, 0.86, 0.55) else t.text:SetTextColor(0.22, 0.13, 0.05) t.num:SetTextColor(0.45, 0.34, 0.2) end
     end
   end
 end
@@ -429,30 +633,67 @@ end
 
 TAB.me = {
   label = "Me",
-  icon = "me",
+  title = "My Page",
+  icon = "badge_officer",
   live = true,
   build = function(content)
     local top = mkTop(content, 118)
+    top:ClearAllPoints()
+    top:SetPoint("TOPLEFT", 0, 0)
+    top:SetPoint("TOPRIGHT", -236, 0)
+    -- a portrait plate with the character in 3D; drag to turn
+    local plate = CreateFrame("Frame", nil, content, "BackdropTemplate")
+    plate:SetPoint("TOPRIGHT", 0, 0)
+    plate:SetSize(220, 330)
+    plate:SetBackdrop({ bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    plate:SetBackdropColor(0.16, 0.11, 0.06, 0.55)
+    plate:SetBackdropBorderColor(0.45, 0.33, 0.18, 1)
+    local model
+    pcall(function()
+      model = CreateFrame("PlayerModel", nil, plate)
+      model:SetPoint("TOPLEFT", 6, -6)
+      model:SetPoint("BOTTOMRIGHT", -6, 44)
+      model.face = 0.35
+      model:EnableMouse(true)
+      model:SetScript("OnMouseDown", function(m) m.drag = GetCursorPosition() end)
+      model:SetScript("OnMouseUp", function(m) m.drag = nil end)
+      model:SetScript("OnUpdate", function(m)
+        if m.drag then
+          local x = GetCursorPosition()
+          m.face = m.face + (x - m.drag) * 0.012
+          m.drag = x
+          m:SetFacing(m.face)
+        end
+      end)
+      model:SetScript("OnEnter", function(m) tip(m, { "Your character", "Drag left or right to turn." }) end)
+      model:SetScript("OnLeave", untip)
+    end)
+    local plateName = label(plate, "DSA_Head", "CENTER")
+    plateName:SetPoint("BOTTOM", 0, 22)
+    plateName:SetTextColor(1, 0.9, 0.62)
+    local plateSub = label(plate, "DSA_Small", "CENTER")
+    plateSub:SetPoint("BOTTOM", 0, 8)
+    plateSub:SetTextColor(0.9, 0.82, 0.62)
     local box = CreateFrame("Frame", nil, top, "BackdropTemplate")
     box:SetPoint("TOPLEFT", 0, 0)
     box:SetPoint("TOPRIGHT", 0, 0)
     box:SetHeight(64)
     box:SetBackdrop({ bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    box:SetBackdropColor(0, 0, 0, 0.55)
-    box:SetBackdropBorderColor(0.75, 0.75, 0.75, 1)
+    box:SetBackdropColor(0.3, 0.18, 0.05, 0.10)
+    box:SetBackdropBorderColor(0.45, 0.33, 0.18, 1)
     box.bar = solid(box, "BORDER", pal.row, 1)
     box.bar:SetPoint("TOPLEFT", 4, -4)
     box.bar:SetPoint("BOTTOMLEFT", 4, 4)
     box.bar:SetWidth(4)
-    box.title = label(box, "GameFontNormalLarge")
+    box.title = label(box, "DSA_Head")
     box.title:SetPoint("TOPLEFT", 16, -10)
     box.title:SetPoint("RIGHT", -10, 0)
-    box.sub = label(box, "GameFontHighlightSmall")
+    box.sub = label(box, "DSA_Row")
     box.sub:SetPoint("TOPLEFT", box.title, "BOTTOMLEFT", 0, -5)
     box.sub:SetPoint("RIGHT", -10, 0)
     box.sub:SetWordWrap(true)
 
-    local info = label(top, "GameFontHighlight")
+    local info = label(top, "DSA_Body")
     info:SetPoint("TOPLEFT", 4, -74)
     info:SetPoint("RIGHT", -4, 0)
 
@@ -461,7 +702,7 @@ TAB.me = {
       flash("Sent. Officers who are online will confirm in a few seconds.")
     end)
     share:SetPoint("TOPLEFT", 4, -92)
-    local rl = label(top, "GameFontNormalSmall")
+    local rl = label(top, "DSA_Small")
     rl:SetPoint("LEFT", share, "RIGHT", 18, 0)
     rl:SetText("My role:")
     local prev = rl
@@ -478,10 +719,15 @@ TAB.me = {
     end
 
     local L = mkList(content, 124)
+    L.sf:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", -260, 0)
+    local modelSet
     return {
       Refresh = function()
         local api, db = A(), DB()
         api.scanSelf()
+        if model and not modelSet then
+          modelSet = pcall(function() model:SetUnit("player") model:SetFacing(model.face) end)
+        end
         local p = db.profiles[api.me()] or {}
         local color, head, sub = deliveryStatus()
         local c = (color == GREEN) and { 0.2, 0.75, 0.45 } or { 0.95, 0.65, 0.2 }
@@ -491,7 +737,9 @@ TAB.me = {
         local className = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[p.class or ""]) or ((p.class or ""):sub(1, 1) .. (p.class or ""):sub(2):lower())
         local spec = p.spec or ""
         if spec:lower() == className:lower() then spec = "" end
-        info:SetText(string.format("%s   Level %s %s%s   %s   Item level %s", cname(api.me(), p.class), tostring(p.level or "?"), spec ~= "" and (spec .. " ") or "", className, ROLE_TAG[p.role] or "", tostring(p.ilvl or "?")))
+        info:SetText(string.format("%s%s   %s   Item level %s", classIcon(p.class, 16), cname(api.me(), p.class), ROLE_TAG[p.role] or "", tostring(p.ilvl or "?")))
+        plateName:SetText(api.me())
+        plateSub:SetText(string.format("Level %s %s%s", tostring(p.level or "?"), spec ~= "" and (spec .. " ") or "", className))
         for _, b in ipairs(roleBtn) do
           if (db.my.role == b.role) then b:LockHighlight() else b:UnlockHighlight() end
         end
@@ -508,27 +756,65 @@ TAB.me = {
           if api.noWindow[name] then
             mark, status = GREY .. "–|r", GREY .. "nothing to read for this one|r"
           elseif not prof.checked then
-            mark, status = RED .. "!|r", RED .. "not read yet: open " .. name .. " once (your professions book, then click it)|r"
+            mark, status = RED .. "!|r", RED .. "not read yet: open it once|r"
           else
             local age = time() - prof.checked
             if age > api.staleDays * 86400 then
-              mark, status = AMBER .. "!|r", AMBER .. "read " .. ago(prof.checked) .. ": open the window again to refresh|r"
+              mark, status = AMBER .. "!|r", AMBER .. "read " .. ago(prof.checked) .. ": reopen it|r"
             else
               mark, status = OK_ICON, GREEN .. "read " .. ago(prof.checked) .. "|r"
             end
           end
-          L:Row(24, {
-            { x = 8, w = 20, t = mark, font = "GameFontNormal" },
-            { x = 30, w = 150, t = WHITET .. name .. "|r", font = "GameFontHighlight" },
-            { x = 180, w = 90, t = (prof.skill or 0) .. " / " .. (prof.max or 0) },
-            { x = 270, w = 90, t = n > 0 and (n .. " recipes") or "" },
-            { x = 360, w = 360, t = status },
-          })
+          L:Row(26, {
+            { x = 6, w = 20, t = mark, font = "DSA_Body" },
+            { x = 26, w = 130, t = profIcon(name, 16) .. WHITET .. name .. "|r", font = "DSA_Body" },
+            { x = 292, w = 76, t = n > 0 and (n .. " recipes") or "" },
+            { x = 370, w = 150, t = status },
+          }, { bar = { x = 160, w = 120, val = prof.skill or 0, max = prof.max or 0 } })
+        end
+        local hub = api.hub()
+        local mine = hub and hub.byName and hub.byName[api.me()]
+        if mine then
+          L:Header("My raid", (mine.team and mine.team ~= "") and mine.team or "no team yet")
+          if mine.team and mine.team ~= "" then
+            local leads = {}
+            for _, tm in ipairs(hub.teams or {}) do if tm.name == mine.team then leads = tm.leads or {} end end
+            L:Row(22, { { x = 8, w = 110, t = GREY .. "Place|r" }, { x = 120, w = 400, t = WHITET .. "Group " .. tostring(mine.group or "?") .. "|r   " .. (ROLE_TAG[mine.role] or (mine.role or "")) .. "   " .. GREY .. (mine.spec or "") .. "|r" } })
+            if #leads > 0 then L:Row(22, { { x = 8, w = 110, t = GREY .. "Led by|r" }, { x = 120, w = 400, t = WHITET .. table.concat(leads, " and ") .. "|r" } }) end
+            local t, i = nextRaid(hub, mine.team)
+            if t then
+              L:Row(22, { { x = 8, w = 110, t = GREY .. "Next raid|r" }, { x = 120, w = 400, t = WHITET .. niceDay(t) .. "|r   " .. acc(inDays(i)) } })
+              local gone = {}
+              for _, z in ipairs(awayOn(hub, dayKey(t))) do
+                local r = hub.byName[z.name]
+                if r and r.team == mine.team then gone[#gone + 1] = z.name end
+              end
+              L:Row(22, { { x = 8, w = 110, t = GREY .. "Away that night|r" }, { x = 120, w = 400, t = #gone > 0 and (RED .. table.concat(gone, ", ") .. "|r") or (GREEN .. "nobody on the calendar|r") } })
+            end
+          end
+          local jobs = 0
+          for _, a in ipairs(hub.assignments or {}) do
+            if a.team == mine.team then
+              for _, j in ipairs(a.jobs or {}) do
+                if j.name == api.me() or (mine.nick and mine.nick ~= "" and j.name == mine.nick) then
+                  if jobs == 0 then L:Header("My assignments", a.raid) end
+                  jobs = jobs + 1
+                  L:Row(22, { { x = 8, w = 150, t = acc(a.boss or "") }, { x = 160, w = 370, t = WHITET .. (j.text or "") .. "|r" } }, { tip = { a.boss or "Assignment", j.text or "" } })
+                end
+              end
+            end
+          end
+          local craft = {}
+          for _, k in ipairs(hub.crafters or {}) do
+            if k.name == api.me() then craft[#craft + 1] = k.prof .. ((k.spec and k.spec ~= "") and (" (" .. k.spec .. ")") or "") end
+          end
+          if #craft > 0 then L:Row(22, { { x = 8, w = 110, t = GREY .. "Guild crafter|r" }, { x = 120, w = 400, t = WHITET .. table.concat(craft, ", ") .. "|r" } }) end
         end
         L:Header("How this works")
         L:Note("1. This addon quietly sends your professions, recipes and item level to the guild officers.")
         L:Note("2. The banner above turns green when an officer confirms they got it.")
-        L:Note("3. Learn a recipe and it updates on its own. Nothing else leaves the game. (Gear comes from Warcraft Logs.)")
+        L:Note("3. Learn a recipe and it updates on its own.")
+        L:Note("4. Nothing else leaves the game. Gear comes from Warcraft Logs.")
         L:Finish()
       end,
     }
@@ -538,11 +824,15 @@ TAB.me = {
 ---------------------------------------------------------------------------
 -- tab: Members (everyone in the guild, and who is using the addon)
 ---------------------------------------------------------------------------
-local memFilter, memSearch = "all", ""
+local memFilter, memSearch, memPick = "all", "", nil
+local function invite(name)
+  if C_PartyInfo and C_PartyInfo.InviteUnit then pcall(C_PartyInfo.InviteUnit, name) elseif InviteUnit then pcall(InviteUnit, name) end
+end
 
 TAB.members = {
   label = "Members",
-  icon = "members",
+  title = "The Roster",
+  icon = "role_tank",
   officer = true,
   build = function(content)
     local top = mkTop(content, 58)
@@ -550,7 +840,7 @@ TAB.members = {
     search:SetSize(180, 22)
     search:SetPoint("TOPLEFT", 8, -4)
     search:SetAutoFocus(false)
-    local sl = label(top, "GameFontNormalSmall")
+    local sl = label(top, "DSA_Small")
     sl:SetPoint("LEFT", search, "RIGHT", 8, 0)
     sl:SetText("search name or class")
     local btns = {}
@@ -562,12 +852,11 @@ TAB.members = {
       b.id = id
       btns[#btns + 1] = b
     end
-    mkFilter("all", "Everyone", 80)
+    mkFilter("all", "Level 60", 80)
     mkFilter("online", "Online", 70)
-    mkFilter("60", "Level 60", 80)
     mkFilter("raid", "Raid ready", 90)
     mkFilter("missing", "No addon data", 110)
-    local summary = label(top, "GameFontHighlightSmall", "RIGHT")
+    local summary = label(top, "DSA_Row", "RIGHT")
     summary:SetPoint("TOPRIGHT", -6, -36)
     local L = mkList(content, 62)
     local function onText(self)
@@ -579,7 +868,8 @@ TAB.members = {
     return {
       Refresh = function()
         local api, db = A(), DB()
-        local roster = db.roster or {}
+        local roster = {}
+        for _, m in ipairs(db.roster or {}) do if (m.level or 0) >= 60 then roster[#roster + 1] = m end end -- level 60s only
         local list, withData, onlineN = {}, 0, 0
         for _, m in ipairs(roster) do
           local prof = db.profiles[m.name]
@@ -588,8 +878,7 @@ TAB.members = {
           if isOn then onlineN = onlineN + 1 end
           local ok = true
           if memFilter == "online" then ok = isOn
-          elseif memFilter == "60" then ok = (m.level or 0) >= 60
-          elseif memFilter == "raid" then ok = (m.level or 0) >= 60 and prof and (prof.ilvl or 0) > 0
+          elseif memFilter == "raid" then ok = prof and (prof.ilvl or 0) > 0
           elseif memFilter == "missing" then ok = not prof end
           if ok and memSearch ~= "" then
             ok = (m.name or ""):lower():find(memSearch, 1, true) or (m.class or ""):lower():find(memSearch, 1, true)
@@ -604,10 +893,58 @@ TAB.members = {
         for _, b in ipairs(btns) do if b.id == memFilter then b:LockHighlight() else b:UnlockHighlight() end end
         summary:SetText(string.format("%d members   %s%d online|r   %d have shared data", #roster, GREEN, onlineN, withData))
         L:Reset()
+        local picked
+        if memPick then for _, m in ipairs(roster) do if m.name == memPick then picked = m end end end
+        if picked then
+          local m, prof = picked, db.profiles[picked.name]
+          local isOn = api.online()[m.name]
+          local cls = tostring(m.class or "")
+          cls = cls:sub(1, 1):upper() .. cls:sub(2):lower()
+          L:Row(26, { { x = 6, w = 300, t = acc("<  Back to the roster"), font = "DSA_Body" } }, { click = function() memPick = nil snd("page") UI.Refresh(true) end })
+          L:Row(40, { { x = 6, w = 500, t = classIcon(m.class, 28) .. " " .. cname(m.name, m.class), font = "DSA_Title" } }, { bg = { 0, 0, 0 }, bgA = 0 })
+          L:Note(string.format("Level %s %s   %s%s|r   %s", tostring(m.level or "?"), cls, GREY, m.rank or "", isOn and (GREEN .. "online now|r") or (GREY .. "offline|r")))
+          L:Note((prof and (prof.role and (ROLE_TAG[prof.role] or prof.role) .. "   " or "") or "") .. "Item level " .. ((prof and (prof.ilvl or 0) > 0) and tostring(prof.ilvl) or (GREY .. "unknown|r")))
+          L:Note(GREY .. ((m.note and m.note ~= "") and ("Guild note: " .. m.note) or "No guild note.") .. "|r")
+          L:Row(30, { { x = 8, w = 300, t = "Send a whisper" } }, { btn = { text = "Whisper", fn = function() whisper(m.name) end } })
+          L:Row(30, { { x = 8, w = 300, t = isOn and "Invite to your group" or (GREY .. "Invite to your group (offline)|r") } }, { btn = { text = "Invite", enabled = isOn and true or false, fn = function() invite(m.name) flash("Invited " .. m.name .. ".") end } })
+          local hub = api.hub()
+          local hr = hub and hub.byName and hub.byName[m.name]
+          if hr then
+            L:Header("Raid", (hr.team and hr.team ~= "") and hr.team or "no team")
+            L:Row(22, { { x = 8, w = 110, t = GREY .. "Place|r" }, { x = 120, w = 500, t = WHITET .. ((hr.team and hr.team ~= "") and ("Group " .. tostring(hr.group or "?")) or "Not on a team") .. "|r   " .. (ROLE_TAG[hr.role] or (hr.role or "")) .. "   " .. GREY .. (hr.spec or "") .. "|r" } })
+            L:Row(22, { { x = 8, w = 110, t = GREY .. "Status|r" }, { x = 120, w = 500, t = WHITET .. (hr.status or "") .. "|r" .. ((hr.main and hr.main ~= "") and ("   " .. GREY .. "alt of " .. hr.main .. "|r") or "") } })
+            local alts = {}
+            for _, r in ipairs(hub.roster or {}) do
+              if r.main and r.main ~= "" and (r.main == m.name or (hr.nick and hr.nick ~= "" and r.main == hr.nick)) then alts[#alts + 1] = r.name end
+            end
+            if #alts > 0 then L:Row(22, { { x = 8, w = 110, t = GREY .. "Alts|r" }, { x = 120, w = 500, t = WHITET .. table.concat(alts, ", ") .. "|r" } }) end
+            local today, gone = dayKey(time()), {}
+            for _, z in ipairs(hub.away or {}) do
+              if z.name == m.name and z.to >= today then gone[#gone + 1] = z.from .. (z.to ~= z.from and (" to " .. z.to) or "") .. ((z.note ~= "") and (" (" .. z.note .. ")") or "") end
+            end
+            L:Row(22, { { x = 8, w = 110, t = GREY .. "Time away|r" }, { x = 120, w = 500, t = #gone > 0 and (AMBER .. table.concat(gone, "; ") .. "|r") or (GREY .. "nothing on the calendar|r") } })
+          end
+          L:Header("Professions", prof and "shared by their addon" or nil)
+          local pn = {}
+          for pname, info in pairs(prof and prof.profs or {}) do if (info.skill or 0) > 0 then pn[#pn + 1] = pname end end
+          table.sort(pn)
+          if not prof then L:Note(GREY .. "No addon data yet. They need the addon installed and to log in once.|r")
+          elseif #pn == 0 then L:Note(GREY .. "No professions on record.|r") end
+          for _, pname in ipairs(pn) do
+            local info = prof.profs[pname]
+            local n = info.recipes and #info.recipes or 0
+            L:Row(26, {
+              { x = 8, w = 150, t = profIcon(pname, 16) .. WHITET .. pname .. "|r", font = "DSA_Body" },
+              { x = 300, w = 200, t = n > 0 and (n .. " recipes on record") or "" },
+            }, { bar = { x = 164, w = 124, val = info.skill or 0, max = info.max or 300 } })
+          end
+          L:Finish()
+          return
+        end
         L:Row(22, {
           { x = 28, w = 190, t = gold("Name") }, { x = 220, w = 40, t = gold("Lvl") }, { x = 262, w = 90, t = gold("Rank") },
           { x = 354, w = 70, t = gold("Item lvl") }, { x = 428, w = 300, t = gold("Professions") },
-        }, { bg = pal.bannerLow, bgA = 0.55 })
+        }, { bg = pal.wash, bgA = 0.16 })
         local shown = 0
         for _, e in ipairs(list) do
           shown = shown + 1
@@ -615,17 +952,17 @@ TAB.members = {
           local m, prof = e.m, e.prof
           local profs = {}
           for pname, info in pairs(prof and prof.profs or {}) do
-            if not api.noWindow[pname] and (info.skill or 0) > 0 then profs[#profs + 1] = pname .. " " .. (info.skill or 0) end
+            if not api.noWindow[pname] and (info.skill or 0) > 0 then profs[#profs + 1] = profIcon(pname, 13) .. pname .. " " .. (info.skill or 0) end
           end
           table.sort(profs)
           L:Row(22, {
             { x = 8, w = 16, t = e.on and OK_ICON or "" },
-            { x = 28, w = 190, t = cname(m.name, m.class) },
+            { x = 28, w = 190, t = classIcon(m.class, 16) .. cname(m.name, m.class) },
             { x = 220, w = 40, t = tostring(m.level or "") },
             { x = 262, w = 90, t = GREY .. (m.rank or "") .. "|r" },
             { x = 354, w = 70, t = prof and (prof.ilvl and prof.ilvl > 0 and tostring(prof.ilvl) or "") or (GREY .. "—|r") },
             { x = 428, w = 300, t = #profs > 0 and table.concat(profs, ", ") or (prof and "" or (GREY .. "no addon data yet|r")) },
-          }, { click = function() whisper(m.name) end, tip = { m.name, "Click to whisper.", (m.note and m.note ~= "") and ("Note: " .. m.note) or "No guild note." } })
+          }, { click = function() memPick = m.name snd("page") UI.Refresh(true) end, tip = { m.name, "Click to open their page.", (m.note and m.note ~= "") and ("Note: " .. m.note) or "No guild note." } })
         end
         if shown == 0 then L:Note(GREY .. "Nobody matches that filter.|r") end
         L:Finish()
@@ -641,7 +978,8 @@ local teamPick
 
 TAB.teams = {
   label = "Teams",
-  icon = "crest",
+  title = "Raid Teams",
+  icon = "class_warrior",
   live = true,
   officer = true,
   build = function(content)
@@ -709,7 +1047,7 @@ TAB.teams = {
         L:Row(22, {
           { x = 28, w = 190, t = gold("Name") }, { x = 220, w = 70, t = gold("Role") }, { x = 292, w = 150, t = gold("Spec") },
           { x = 444, w = 70, t = gold("Group") }, { x = 516, w = 200, t = gold("Status") },
-        }, { bg = pal.bannerLow, bgA = 0.55 })
+        }, { bg = pal.wash, bgA = 0.16 })
         for _, r in ipairs(members) do
           local isOn = api.online()[r.name]
           local status
@@ -749,11 +1087,10 @@ local recipeIndex, indexStamp
 
 local function buildIndex()
   local api, db = A(), DB()
-  local stamp = 0
-  for _, p in pairs(db.profiles) do stamp = stamp + (p.seen or 0) % 100000 end
+  local all, stamp = api.crafterProfiles()
   if recipeIndex and indexStamp == stamp then return recipeIndex end
   local idx = {}
-  for who, p in pairs(db.profiles) do
+  for who, p in pairs(all) do
     for pname, info in pairs(p.profs or {}) do
       for _, id in ipairs(info.recipes or {}) do
         local name = api.recipeName(id)
@@ -771,15 +1108,16 @@ local function buildIndex()
 end
 
 local craftProf
+local craftPick
 
 -- A clickable link to the recipe: the item it makes when we know it, otherwise the recipe spell itself.
 local function recipeLink(e)
   local ri = A().recipeInfo(e.id) or {}
   if ri.item then
     local nm = A().itemName(ri.item) or e.name
-    return "|cffffffff|Hitem:" .. ri.item .. "::::::::|h[" .. nm .. "]|h|r"
+    return "|cff2b1d0e|Hitem:" .. ri.item .. "::::::::|h[" .. nm .. "]|h|r"
   elseif e.id then
-    return "|cff71d5ff|Hspell:" .. e.id .. "|h[" .. e.name .. "]|h|r"
+    return "|cff1f4f9c|Hspell:" .. e.id .. "|h[" .. e.name .. "]|h|r"
   end
   return e.name
 end
@@ -843,15 +1181,15 @@ end
 
 TAB.crafters = {
   label = "Crafters",
-  icon = "crafters",
-  officer = true,
+  title = "Guild Crafters",
+  icon = "prof_blacksmithing",
   build = function(content)
     local top = mkTop(content, 34)
     local search = CreateFrame("EditBox", nil, top, "InputBoxTemplate")
     search:SetSize(230, 22)
     search:SetPoint("TOPLEFT", 14, -6)
     search:SetAutoFocus(false)
-    local sl = label(top, "GameFontNormalSmall")
+    local sl = label(top, "DSA_Small")
     sl:SetPoint("LEFT", search, "RIGHT", 8, 0)
     sl:SetText("search recipes, like  flask  or  mooncloth")
     search:SetScript("OnTextChanged", function(self, user)
@@ -863,7 +1201,7 @@ TAB.crafters = {
     cb:SetSize(24, 24)
     cb:SetPoint("RIGHT", top, "RIGHT", -150, 0)
     cb:SetScript("OnClick", function(self) onlineOnly = self:GetChecked() and true or false UI.Refresh(true) end)
-    local cbl = label(top, "GameFontNormalSmall")
+    local cbl = label(top, "DSA_Small")
     cbl:SetPoint("LEFT", cb, "RIGHT", 2, 0)
     cbl:SetText("crafter online now")
     local L = mkList(content, 38)
@@ -898,12 +1236,13 @@ TAB.crafters = {
       local ri = A().recipeInfo(e.id) or {}
       local on = onlineCrafters(e)
       L:Row(48, {
-        { x = 52, w = 360, t = WHITET .. e.name .. "|r", font = "GameFontNormal", y = 8 },
-        { x = 420, w = 150, t = GREY .. e.prof .. "|r", j = "RIGHT" },
+        { x = 52, w = 360, t = WHITET .. e.name .. "|r", font = "DSA_Body", y = 8 },
+        { x = 420, w = 150, t = profIcon(e.prof, 14) .. GREY .. e.prof .. "|r", j = "RIGHT" },
       }, {
         icon = ri.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
         sub = whoText(e.who), subX = 52, subW = 520,
         tipFn = recipeTip(e),
+        click = function() craftPick = e snd("page") UI.Refresh(true) end,
         btn = { text = (#on > 0) and ("Whisper (" .. #on .. ")") or "Offline", enabled = #on > 0, fn = function(b) askMenu(b, e) end },
       })
     end
@@ -925,11 +1264,37 @@ TAB.crafters = {
     return {
       Refresh = function()
         local api, db = A(), DB()
+        if (search:GetText() or ""):lower() ~= (craftSearch or "") and not search:HasFocus() then search:SetText(craftSearch or "") end
         L:Reset()
+        if craftPick then
+          local e = craftPick
+          local ri = api.recipeInfo(e.id) or {}
+          L:Row(26, { { x = 6, w = 300, t = acc("<  Back to the recipes"), font = "DSA_Body" } }, { click = function() craftPick = nil snd("page") UI.Refresh(true) end })
+          L:Row(52, { { x = 60, w = 560, t = WHITET .. e.name .. "|r", font = "DSA_Title" } }, { icon = ri.icon or "Interface\\Icons\\INV_Misc_QuestionMark", tipFn = recipeTip(e), bg = { 0, 0, 0 }, bgA = 0 })
+          L:Note(profIcon(e.prof, 14) .. GREY .. e.prof .. "   Hover the recipe above for what it makes and what it needs.|r")
+          local who = {}
+          for _, w in ipairs(e.who or {}) do who[#who + 1] = w end
+          table.sort(who, function(a, b)
+            local ao, bo = api.online()[a.name] and 1 or 0, api.online()[b.name] and 1 or 0
+            if ao ~= bo then return ao > bo end
+            return (a.skill or 0) > (b.skill or 0)
+          end)
+          L:Header("Who makes it", #who .. (#who == 1 and " crafter" or " crafters"))
+          for _, w in ipairs(who) do
+            local on = api.online()[w.name]
+            L:Row(28, {
+              { x = 8, w = 18, t = on and OK_ICON or "" },
+              { x = 30, w = 230, t = classIcon(w.class, 16) .. cname(w.name, w.class), font = "DSA_Body" },
+              { x = 400, w = 120, t = on and (GREEN .. "online now|r") or (GREY .. "offline|r") },
+            }, { bar = { x = 266, w = 120, val = w.skill or 0, max = 300 }, btn = { text = "Ask", enabled = on and true or false, fn = function() whisperCrafter(w.name, e) end } })
+          end
+          L:Finish()
+          return
+        end
         local searching = craftSearch and #craftSearch >= 2
         if searching or craftProf or onlineOnly then
           if craftProf then
-            local r = L:Row(26, { { x = 8, w = 400, t = acc("<  All professions") .. "   " .. GREY .. "(" .. craftProf .. ")|r", font = "GameFontNormal" } }, { click = function() craftProf = nil UI.Refresh(true) end })
+            local r = L:Row(26, { { x = 8, w = 400, t = acc("<  All professions") .. "   " .. GREY .. "(" .. craftProf .. ")|r", font = "DSA_Body" } }, { click = function() craftProf = nil UI.Refresh(true) end })
           end
           local hits = collect()
           L:Header(#hits .. " recipes", #hits > 60 and "showing the first 60. Search to narrow it down." or "hover for stats and materials")
@@ -940,7 +1305,7 @@ TAB.crafters = {
           if #hits == 0 then L:Note(GREY .. "Nothing found. Only members who have shared their recipes can show up here.|r") end
         else
           local byProf, order = {}, {}
-          for who, p in pairs(db.profiles) do
+          for who, p in pairs((api.crafterProfiles())) do
             for pname, info in pairs(p.profs or {}) do
               if not api.noWindow[pname] and (info.recipes and #info.recipes > 0) then
                 if not byProf[pname] then byProf[pname] = {} order[#order + 1] = pname end
@@ -951,12 +1316,12 @@ TAB.crafters = {
           table.sort(order)
           if #order == 0 then
             L:Header("No recipes shared yet")
-            L:Note("Members share their recipes by opening each profession window once.")
+            L:Note(api.iAmOfficer() and "Members share their recipes by opening each profession window once." or "The guild's recipe list arrives by itself while an officer is online. It can take a few minutes the first time.")
           else
             L:Header("Who crafts what", "click a profession to browse its recipes")
             for _, pname in ipairs(order) do
               L:Row(44, {
-                { x = 10, w = 200, t = acc(pname), font = "GameFontNormal" },
+                { x = 10, w = 200, t = acc(pname), font = "DSA_Body" },
                 { x = 300, w = 410, t = GREY .. #byProf[pname] .. " crafters|r", j = "RIGHT" },
               }, { sub = whoText(byProf[pname]), click = function() craftProf = pname UI.Refresh(true) end })
             end
@@ -973,7 +1338,7 @@ TAB.crafters = {
 ---------------------------------------------------------------------------
 TAB.raids = {
   label = "Raids",
-  icon = "raids",
+  icon = "role_dps",
   officer = true,
   build = function(content)
     local top = mkTop(content, 34)
@@ -983,7 +1348,7 @@ TAB.raids = {
       UI.Refresh(true)
     end)
     snap:SetPoint("TOPLEFT", 4, -4)
-    local note = label(top, "GameFontHighlightSmall")
+    local note = label(top, "DSA_Row")
     note:SetPoint("LEFT", snap, "RIGHT", 12, 0)
     note:SetText("Boss kills and epic drops are logged by themselves inside raids.")
     local L = mkList(content, 38)
@@ -1047,12 +1412,12 @@ local shownMode
 
 TAB.sync = {
   label = "Sync",
-  icon = "sync",
+  icon = "prof_engineering",
   live = true,
   officer = true,
   build = function(content)
     local top = mkTop(content, 150)
-    local status = label(top, "GameFontHighlight")
+    local status = label(top, "DSA_Body")
     status:SetPoint("TOPLEFT", 4, -4)
     status:SetPoint("RIGHT", -4, 0)
     status:SetHeight(34)
@@ -1062,7 +1427,7 @@ TAB.sync = {
     bExport:SetPoint("TOPLEFT", 4, -46)
     local bImport = button(top, "Load from sheet", 150, function() syncMode = "import" UI.Refresh(true, "mode") end)
     bImport:SetPoint("LEFT", bExport, "RIGHT", 6, 0)
-    local steps = label(top, "GameFontHighlightSmall")
+    local steps = label(top, "DSA_Row")
     steps:SetPoint("TOPLEFT", 4, -80)
     steps:SetPoint("RIGHT", -4, 0)
     steps:SetHeight(62)
@@ -1075,7 +1440,7 @@ TAB.sync = {
     local edit = CreateFrame("EditBox", nil, sf)
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
-    edit:SetFontObject(ChatFontSmall or GameFontHighlightSmall)
+    edit:SetFontObject(ChatFontSmall or DSA_Row)
     edit:SetWidth(640)
     edit:SetMaxLetters(0)
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -1085,8 +1450,8 @@ TAB.sync = {
     boxFrame:SetPoint("TOPLEFT", sf, "TOPLEFT", -6, 6)
     boxFrame:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 26, -6)
     boxFrame:SetBackdrop({ bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    boxFrame:SetBackdropColor(0, 0, 0, 0.55)
-    boxFrame:SetBackdropBorderColor(0.75, 0.75, 0.75, 1)
+    boxFrame:SetBackdropColor(0.10, 0.07, 0.04, 0.88)
+    boxFrame:SetBackdropBorderColor(0.45, 0.33, 0.18, 1)
     boxFrame:SetFrameLevel(math.max(0, (sf:GetFrameLevel() or 1) - 1))
 
     local act = button(content, "Select all", 190, function()
@@ -1096,7 +1461,7 @@ TAB.sync = {
         if ok then
           api.announceHub()
           local hub = api.hub()
-          flash("Loaded: " .. #hub.roster .. " players, " .. #hub.teams .. " teams. Other officers get it automatically.")
+          flash("Loaded: " .. #hub.roster .. " players, " .. #hub.teams .. " teams. The rest of the guild gets it automatically.")
           teamPick = nil
           UI.Show("teams")
         else
@@ -1150,7 +1515,7 @@ TAB.sync = {
 ---------------------------------------------------------------------------
 TAB.help = {
   label = "Help",
-  icon = "help",
+  icon = "maybe",
   build = function(content)
     local L = mkList(content, 0)
     return {
@@ -1159,7 +1524,9 @@ TAB.help = {
         L:Reset()
         L:Header("What this addon does")
         L:Note("Everyone who runs it quietly shares professions, recipes and item level with the guild officers.")
-        L:Note("Officers use that to see who can craft what, who is ready to raid, and to plan teams.")
+        L:Note("Officers use that to see who is ready to raid and to plan teams.")
+        L:Note("The Crafters tab shows everyone who can craft what, with a button to whisper a crafter who is online.")
+        L:Note("It only works for members of " .. api.guildName .. ".")
         L:Header("Is it working?")
         L:Note("Open the Me tab. A green banner means an officer has your latest info.")
         L:Note("Amber means it is on its way, or no officer is online yet. It sends by itself; you can leave it.")
@@ -1174,7 +1541,8 @@ TAB.help = {
           L:Note(acc("/dsa snap") .. "  log raid attendance now        " .. acc("/dsa probe") .. "  report what this game client supports")
           L:Header("Officers")
           L:Note("The Sync tab moves data to and from the Guild Hub spreadsheet, with numbered steps.")
-          L:Note("Only one officer needs to load the sheet. The others receive it automatically.")
+          L:Note("Only one officer needs to load the sheet. Everyone else in the guild receives it automatically.")
+          L:Note("With the desktop helper running, the Hub's data loads by itself each time you log in or reload.")
         end
         L:Header("Colors and crest")
         L:Note("The banner colors and crest follow the guild's active tabard, so they change when the tabard does.")
@@ -1187,12 +1555,396 @@ TAB.help = {
 ---------------------------------------------------------------------------
 -- build the frame
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+-- tab: Reports (a bug or a request, straight from the game)
+---------------------------------------------------------------------------
+local repKind = "bug"
+TAB.report = {
+  label = "Reports",
+  title = "Suggestion Box",
+  live = true,
+  build = function(content)
+    local top = mkTop(content, 232)
+    local intro = label(top, "DSA_Body")
+    intro:SetPoint("TOPLEFT", 4, -2)
+    intro:SetPoint("RIGHT", -4, 0)
+    intro:SetWordWrap(true)
+    intro:SetText("Found a bug, or want something added? Write it here. It goes to the officers and on to the addon's author. Your character name is sent with it.")
+    local kb = {}
+    local function kindBtn(id, text, x)
+      local b = button(top, text, 120, function() repKind = id UI.Refresh(true) end, 24)
+      b:SetPoint("TOPLEFT", x, -44)
+      b.id = id
+      kb[#kb + 1] = b
+    end
+    kindBtn("bug", "Something is broken", 4)
+    kindBtn("request", "I have an idea", 130)
+    local box = CreateFrame("Frame", nil, top, "BackdropTemplate")
+    box:SetPoint("TOPLEFT", 4, -76)
+    box:SetPoint("TOPRIGHT", -4, -76)
+    box:SetHeight(112)
+    box:SetBackdrop({ bgFile = WHITE, edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    box:SetBackdropColor(0.10, 0.07, 0.04, 0.88)
+    box:SetBackdropBorderColor(0.45, 0.33, 0.18, 1)
+    local edit = CreateFrame("EditBox", nil, box)
+    edit:SetMultiLine(true)
+    edit:SetAutoFocus(false)
+    edit:SetFontObject(ChatFontNormal or DSA_Row)
+    edit:SetTextColor(1, 0.95, 0.85)
+    edit:SetMaxLetters(600)
+    edit:SetPoint("TOPLEFT", 10, -9)
+    edit:SetPoint("TOPRIGHT", -10, -9)
+    edit:SetHeight(94)
+    edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown", function() edit:SetFocus() end)
+    local count = label(top, "DSA_Small", "RIGHT")
+    count:SetPoint("TOPRIGHT", -8, -196)
+    edit:SetScript("OnTextChanged", function(self) count:SetText(#(self:GetText() or "") .. " / 600") end)
+    local send = button(top, "Send report", 130, function()
+      local r, err = A().submitReport(repKind, edit:GetText())
+      if not r then flash(err or "Could not send that.", true) return end
+      edit:SetText("")
+      edit:ClearFocus()
+      snd("page")
+      flash(r.ack and "Saved. It goes to the Hub with your next export." or "Sent. You will see a tick here once an officer has it.")
+      UI.Refresh(true)
+    end, 26)
+    send:SetPoint("TOPLEFT", 4, -194)
+    local L = mkList(content, 236)
+    return {
+      Refresh = function()
+        for _, b in ipairs(kb) do if b.id == repKind then b:LockHighlight() else b:UnlockHighlight() end end
+        local api = A()
+        local mine, others = {}, {}
+        for _, r in pairs(api.reports()) do
+          if r.mine then mine[#mine + 1] = r elseif r.held then others[#others + 1] = r end
+        end
+        local byTime = function(a, b) return (a.t or 0) > (b.t or 0) end
+        table.sort(mine, byTime)
+        table.sort(others, byTime)
+        L:Reset()
+        L:Header("Your reports", #mine > 0 and (#mine .. " sent") or nil)
+        if #mine == 0 then L:Note(GREY .. "Nothing sent yet.|r") end
+        for _, r in ipairs(mine) do
+          L:Row(24, {
+            { x = 6, w = 18, t = r.ack and OK_ICON or WAIT_ICON },
+            { x = 28, w = 60, t = (r.kind == "bug") and (RED .. "Bug|r") or (acc("Idea")) },
+            { x = 92, w = 470, t = r.text },
+            { right = 8, w = 150, j = "RIGHT", t = r.ack and (GREEN .. "received " .. ago(r.t) .. "|r") or (AMBER .. "waiting for an officer|r") },
+          }, { tip = { (r.kind == "bug") and "Bug report" or "Request", r.text } })
+        end
+        if api.iAmOfficer() then
+          L:Header("From the guild", #others > 0 and (#others .. " held for the Hub") or nil)
+          if #others == 0 then L:Note(GREY .. "No reports from other members yet.|r") end
+          for _, r in ipairs(others) do
+            L:Row(24, {
+              { x = 6, w = 150, t = WHITET .. (r.who or "?") .. "|r" },
+              { x = 160, w = 50, t = (r.kind == "bug") and (RED .. "Bug|r") or (acc("Idea")) },
+              { x = 214, w = 400, t = r.text },
+              { right = 8, w = 100, j = "RIGHT", t = GREY .. ago(r.t) .. "|r" },
+            }, { tip = { (r.who or "?") .. ": " .. ((r.kind == "bug") and "bug report" or "request"), r.text } })
+          end
+        end
+        L:Finish()
+      end,
+    }
+  end,
+}
+
+---------------------------------------------------------------------------
+-- tab: Today (the front page)
+---------------------------------------------------------------------------
+TAB.home = {
+  label = "Today",
+  title = "Today",
+  live = true,
+  build = function(content)
+    local L = mkList(content, 0)
+    local function card(title, sub, line, go, tipText)
+      L:Row(46, {
+        { x = 12, w = 420, t = gold(title), font = "DSA_Head", y = 8 },
+        { right = 12, w = 250, j = "RIGHT", t = sub or "", y = 8 },
+      }, { sub = line, subX = 12, subW = 700, bg = pal.wash, bgA = 0.12, click = go and function() snd("page") UI.Show(go) end or nil, tip = go and { title, tipText or "Click to open." } or nil })
+      L.y = L.y + 6
+    end
+    return {
+      Refresh = function()
+        local api, db = A(), DB()
+        local hub = api.hub()
+        local hour = tonumber(date("%H")) or 12
+        local hello = hour < 5 and "Late night" or hour < 12 and "Good morning" or hour < 18 and "Good afternoon" or "Good evening"
+        L:Reset()
+        L:Row(40, { { x = 8, w = 700, t = WHITET .. hello .. ", " .. (api.me():match("^(%S+)") or api.me()) .. ".|r", font = "DSA_Title" } }, { bg = { 0, 0, 0 }, bgA = 0 })
+        L:Row(22, { { x = 10, w = 700, t = GREY .. date("%A, %d %B") .. "|r" } }, { bg = { 0, 0, 0 }, bgA = 0 })
+        L.y = L.y + 8
+        local mine = hub and hub.byName and hub.byName[api.me()]
+        if hub and mine and mine.team and mine.team ~= "" then
+          local t, i = nextRaid(hub, mine.team)
+          if t then
+            local ev = signupFor(hub, t)
+            local st = ev and ev.by[api.me()]
+            local gone = 0
+            for _, z in ipairs(awayOn(hub, dayKey(t))) do local r = hub.byName[z.name] if r and r.team == mine.team then gone = gone + 1 end end
+            local line = WHITET .. mine.team .. ", group " .. tostring(mine.group or "?") .. "|r"
+            if ev then line = line .. "    " .. (st and ((st == "no" and RED or GREEN) .. "You are " .. (SIGN_TEXT[st] or st) .. "|r") or (AMBER .. "You have not signed up yet|r")) end
+            line = line .. "    " .. (gone > 0 and (RED .. gone .. " teammate" .. (gone == 1 and "" or "s") .. " away|r") or (GREEN .. "nobody away|r"))
+            card("Next raid: " .. niceDay(t), acc(inDays(i)), line, "calendar", "Click to open the Raid Calendar.")
+          end
+        elseif hub then
+          local ev = nextSignup(hub)
+          if ev then card("Next event: " .. ev.title, acc(niceDay(ev.at)), GREEN .. ev.yes .. " signed up|r   " .. RED .. ev.no .. " declined|r", "calendar") end
+        end
+        local total, on, names = 0, 0, {}
+        for _, m in ipairs(db.roster or {}) do
+          if (m.level or 0) >= 60 then
+            total = total + 1
+            if api.online()[m.name] then on = on + 1 if #names < 7 then names[#names + 1] = cname(m.name, m.class) end end
+          end
+        end
+        if total > 0 then
+          card("Guild online", GREEN .. on .. "|r " .. GREY .. "of " .. total .. " level 60s|r", (#names > 0 and table.concat(names, "  ") or (GREY .. "Nobody at 60 is on right now.|r")) .. (on > #names and (GREY .. "  +" .. (on - #names) .. " more|r") or ""), api.iAmOfficer() and "members" or nil, "Click to open The Roster.")
+        end
+        if hub and #(hub.newRecipes or {}) > 0 then
+          L:Header("New recipes in the guild", "learned in the last two weeks")
+          for i, n in ipairs(hub.newRecipes) do
+            if i > 6 then break end
+            L:Row(24, {
+              { x = 8, w = 300, t = profIcon(n.prof, 14) .. WHITET .. n.name .. "|r" },
+              { x = 312, w = 240, t = cname(n.who, hubClass(hub, n.who)) },
+              { right = 8, w = 130, j = "RIGHT", t = GREY .. ago(n.t) .. "|r" },
+            }, { click = function() craftSearch = n.name:lower() craftProf = nil craftPick = nil snd("page") UI.Show("crafters") end, tip = { n.name, n.who .. " can now make this.", "Click to find it in Guild Crafters." } })
+          end
+        end
+        local held = 0
+        for _, r in pairs(api.reports()) do if r.held and not r.mine then held = held + 1 end end
+        if api.iAmOfficer() and held > 0 then card("Suggestion box", acc(held .. " waiting"), GREY .. "Reports from members, held for the Hub.|r", "report") end
+        if hub then
+          L:Note(GREY .. "Guild data from the Hub: " .. ago(hub.time) .. ".|r")
+        else
+          L:Note(GREY .. "No Guild Hub data yet. It arrives by itself while an officer is online.|r")
+        end
+        L:Finish()
+      end,
+    }
+  end,
+}
+
+---------------------------------------------------------------------------
+-- tab: Raid Night (leads: who is here, invites, reminders)
+---------------------------------------------------------------------------
+local prepTeam
+local reminded = {}
+local function sendWhisper(name, msg)
+  local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+  if fn then pcall(fn, msg, "WHISPER", nil, name) end
+end
+TAB.prep = {
+  label = "Raid Night",
+  title = "Raid Night",
+  live = true,
+  lead = true,
+  build = function(content)
+    local top = mkTop(content, 66)
+    local tb = {}
+    for i = 1, 4 do
+      local b = button(top, "", 120, function(self) prepTeam = self.team UI.Refresh(true) end, 24)
+      b:SetPoint("TOPLEFT", 4 + (i - 1) * 124, -2)
+      b:Hide()
+      tb[i] = b
+    end
+    local state = { rows = {}, ev = nil, team = nil }
+    local inv = button(top, "Invite the team", 140, function()
+      local set, list = groupSet(), {}
+      for _, r in ipairs(state.rows) do if r.on and not set[r.name] and not r.away and r.name ~= A().me() then list[#list + 1] = r.name end end
+      if #list == 0 then flash("Nobody left to invite: everyone online is already in the group.", true) return end
+      if IsInGroup and IsInGroup() and not (IsInRaid and IsInRaid()) then
+        if C_PartyInfo and C_PartyInfo.ConvertToRaid then pcall(C_PartyInfo.ConvertToRaid) elseif ConvertToRaid then pcall(ConvertToRaid) end
+      end
+      local room = (IsInRaid and IsInRaid()) and 40 or 4
+      local n = 0
+      for i, name in ipairs(list) do
+        if i > room then break end
+        n = n + 1
+        C_Timer.After(0.3 * i, function() invite(name) end)
+      end
+      flash("Invited " .. n .. ((#list > n) and (". Press again once someone has joined, to make it a raid and invite the other " .. (#list - n) .. ".") or "."))
+    end, 26)
+    inv:SetPoint("TOPLEFT", 4, -34)
+    local rem = button(top, "Remind: no sign-up", 160, function()
+      local ev = state.ev
+      if not ev then flash("There is no sign-up event to remind people about.", true) return end
+      local n = 0
+      for _, r in ipairs(state.rows) do
+        if r.on and not r.sign and r.name ~= A().me() and (not reminded[r.name] or time() - reminded[r.name] > 1800) then
+          n = n + 1
+          reminded[r.name] = time()
+          local first = r.name:match("^(%S+)") or r.name
+          C_Timer.After(0.5 * n, function() sendWhisper(r.name, "Hey " .. first .. ", could you sign up in Discord for " .. ev.title .. " (" .. niceDay(ev.at) .. ")? Thanks!") end)
+        end
+      end
+      flash(n > 0 and ("Whispered " .. n .. " raider" .. (n == 1 and "" or "s") .. " who are online and have not answered.") or "Nobody to remind: everyone online has answered, or was reminded in the last half hour.", n == 0)
+    end, 26)
+    rem:SetPoint("LEFT", inv, "RIGHT", 6, 0)
+    local rc = button(top, "Ready check", 110, function() if DoReadyCheck then pcall(DoReadyCheck) end end, 26)
+    rc:SetPoint("LEFT", rem, "RIGHT", 6, 0)
+    local L = mkList(content, 70)
+    return {
+      Refresh = function()
+        local api = A()
+        local hub = api.hub()
+        L:Reset()
+        for _, b in ipairs(tb) do b:Hide() end
+        if not hub or #(hub.teams or {}) == 0 then
+          state.rows, state.ev = {}, nil
+          L:Header("No team data yet")
+          L:Note("Teams come from the Guild Hub. They arrive by themselves once the desktop helper is running.")
+          L:Finish()
+          return
+        end
+        if not prepTeam then
+          local tonight = teamsOn(hub, time())
+          local mine = hub.byName[api.me()]
+          prepTeam = tonight[1] or (mine and mine.team ~= "" and mine.team) or hub.teams[1].name
+        end
+        for i, b in ipairs(tb) do
+          local t = hub.teams[i]
+          if t then b.team = t.name b:SetText(t.name) b:Show() if t.name == prepTeam then b:LockHighlight() else b:UnlockHighlight() end end
+        end
+        local t, days = nextRaid(hub, prepTeam)
+        local ev = (t and signupFor(hub, t)) or nextSignup(hub)
+        local key = t and dayKey(t) or dayKey(time())
+        local awaySet = {}
+        for _, z in ipairs(awayOn(hub, key)) do awaySet[z.name] = z end
+        local set = groupSet()
+        local rows, nOn, nIn, nAway, nYes, nNone = {}, 0, 0, 0, 0, 0
+        for _, r in ipairs(teamMembers(hub, prepTeam)) do
+          local row = { name = r.name, r = r, on = api.online()[r.name] and true or false, inGroup = set[r.name] or false, away = awaySet[r.name], sign = ev and ev.by[r.name] or nil }
+          if row.on then nOn = nOn + 1 end
+          if row.inGroup then nIn = nIn + 1 end
+          if row.away then nAway = nAway + 1 end
+          if row.sign and row.sign ~= "no" then nYes = nYes + 1 elseif not row.sign then nNone = nNone + 1 end
+          rows[#rows + 1] = row
+        end
+        state.rows, state.ev, state.team = rows, ev, prepTeam
+        L:Header(prepTeam .. (t and (": " .. niceDay(t) .. ", " .. inDays(days)) or ""), ev and ev.title or "no sign-up event found")
+        L:Row(24, { { x = 8, w = 700, t = string.format("%s%d online|r   %s%d in your raid|r   %s%d away|r   %s%d signed up|r   %s%d no answer|r", GREEN, nOn, WHITET, nIn, nAway > 0 and RED or GREY, nAway, GREEN, nYes, nNone > 0 and AMBER or GREY, nNone), font = "DSA_Body" } })
+        L:Row(22, {
+          { x = 30, w = 200, t = gold("Raider") }, { x = 236, w = 40, t = gold("Grp") }, { x = 280, w = 70, t = gold("Role") },
+          { x = 356, w = 110, t = gold("Sign-up") }, { x = 470, w = 150, t = gold("Tonight") },
+        }, { bg = pal.wash, bgA = 0.16 })
+        for _, row in ipairs(rows) do
+          local r = row.r
+          local cls = hubClass(hub, r.name)
+          local sign = row.sign == "yes" and (OK_ICON .. " " .. GREEN .. "in|r") or row.sign == "no" and (BAD_ICON .. " " .. RED .. "out|r") or row.sign == "maybe" and (MAYBE_ICON .. " " .. AMBER .. "maybe|r") or (ev and (WAIT_ICON .. " " .. AMBER .. "no answer|r") or "")
+          local tonight = row.away and (RED .. "away" .. ((row.away.note ~= "") and (": " .. row.away.note) or "") .. "|r") or row.inGroup and (GREEN .. "in the raid|r") or row.on and (WHITET .. "online|r") or (GREY .. "offline|r")
+          L:Row(24, {
+            { x = 8, w = 18, t = row.on and OK_ICON or "" },
+            { x = 30, w = 200, t = classIcon(cls, 16) .. cname(r.name, cls) },
+            { x = 236, w = 40, t = tostring(r.group or "") },
+            { x = 280, w = 70, t = ROLE_TAG[r.role] or (r.role or "") },
+            { x = 356, w = 110, t = sign },
+            { x = 470, w = 150, t = tonight },
+          }, { btn = { text = "Invite", enabled = (row.on and not row.inGroup and r.name ~= api.me()) and true or false, fn = function() invite(r.name) flash("Invited " .. r.name .. ".") end }, tip = { r.name, (r.spec or "") .. "  " .. (r.status or ""), row.away and ("Away " .. row.away.from .. " to " .. row.away.to) or nil } })
+        end
+        if #rows == 0 then L:Note(GREY .. "Nobody is on this team in the Hub yet.|r") end
+        L:Note(GREY .. "Reminders whisper only raiders who are online and have not answered, at most once every half hour.|r")
+        L:Finish()
+      end,
+    }
+  end,
+}
+
+---------------------------------------------------------------------------
+-- tab: Calendar (raid nights and time away, from the Hub)
+---------------------------------------------------------------------------
+TAB.calendar = {
+  label = "Calendar",
+  title = "Raid Calendar",
+  live = true,
+  build = function(content)
+    local L = mkList(content, 0)
+    return {
+      Refresh = function()
+        local api = A()
+        local hub = api.hub()
+        L:Reset()
+        if not hub then
+          L:Header("No calendar yet")
+          L:Note("Raid nights and time away come from the Guild Hub. They arrive by themselves once an officer's addon has them.")
+          L:Finish()
+          return
+        end
+        local mine = hub.byName and hub.byName[api.me()]
+        if mine and mine.team and mine.team ~= "" then
+          local t, i = nextRaid(hub, mine.team)
+          L:Header("Your team", mine.team)
+          if t then
+            L:Row(26, { { x = 8, w = 600, t = WHITET .. "Next raid: " .. niceDay(t) .. "|r   " .. acc(inDays(i)), font = "DSA_Body" } })
+          end
+        end
+        L:Header("The next three weeks", "raid nights, and who is away")
+        local shown = 0
+        for i = 0, 20 do
+          local t = time() + i * 86400
+          local teams, gone = teamsOn(hub, t), awayOn(hub, dayKey(t))
+          if #teams > 0 or #gone > 0 then
+            shown = shown + 1
+            local raid = #teams > 0
+            local miss = 0
+            for _, z in ipairs(gone) do
+              local r = hub.byName[z.name]
+              for _, n in ipairs(teams) do if r and r.team == n then miss = miss + 1 end end
+            end
+            L:Row(28, {
+              { x = 8, w = 150, t = (i == 0 and acc("Today, ") or "") .. WHITET .. niceDay(t) .. "|r", font = "DSA_Nav" },
+              { x = 170, w = 220, t = raid and acc("Raid night: " .. table.concat(teams, " and ")) or (GREY .. "no raid|r"), font = "DSA_Body" },
+              { right = 8, w = 240, j = "RIGHT", t = raid and (miss > 0 and (RED .. miss .. " raider" .. (miss == 1 and "" or "s") .. " away|r") or (GREEN .. "everyone available|r")) or "" },
+            }, { bg = pal.wash, bgA = raid and 0.16 or 0.05 })
+            local ev = signupFor(hub, t)
+            if ev then
+              local mine = ev.by[api.me()]
+              L:Row(22, {
+                { x = 30, w = 330, t = acc("Sign-ups") .. "  " .. WHITET .. ev.title .. "|r" },
+                { x = 364, w = 200, t = GREEN .. ev.yes .. " in|r   " .. RED .. ev.no .. " out|r" },
+                { right = 8, w = 180, j = "RIGHT", t = mine and ((mine == "no" and RED or GREEN) .. "you: " .. (SIGN_TEXT[mine] or mine) .. "|r") or (AMBER .. "you have not answered|r") },
+              }, { tip = { ev.title, "Sign-ups come from Raid-Helper in Discord, by way of the Guild Hub.", "Answer in Discord; it shows here after the next sync." } })
+              for _, n in ipairs(teams) do
+                local quiet = {}
+                for _, r in ipairs(teamMembers(hub, n)) do if not ev.by[r.name] then quiet[#quiet + 1] = r.name end end
+                if #quiet > 0 then
+                  L:Row(22, { { x = 30, w = 680, t = AMBER .. n .. ", no answer yet (" .. #quiet .. "):|r  " .. GREY .. table.concat(quiet, ", ") .. "|r" } }, { tip = { n .. ": no answer yet", table.concat(quiet, ", ") } })
+                end
+              end
+            end
+            for _, z in ipairs(gone) do
+              local r = hub.byName[z.name]
+              local hit = false
+              for _, n in ipairs(teams) do if r and r.team == n then hit = true end end
+              L:Row(22, {
+                { x = 30, w = 200, t = classIcon(hubClass(hub, z.name), 14) .. cname(z.name, hubClass(hub, z.name)) },
+                { x = 236, w = 90, t = GREY .. ((r and r.team) or "") .. "|r" },
+                { x = 330, w = 300, t = GREY .. (z.note or "") .. "|r" },
+                { right = 8, w = 110, j = "RIGHT", t = hit and (RED .. "misses the raid|r") or "" },
+              }, { tip = { z.name, "Away " .. z.from .. (z.to ~= z.from and (" to " .. z.to) or ""), (z.note ~= "") and z.note or nil } })
+            end
+          end
+        end
+        if shown == 0 then L:Note(GREY .. "Nothing on the calendar.|r") end
+        L:Note(GREY .. "Officers add time away on the Guild Hub website, on the Away calendar page.|r")
+        L:Finish()
+      end,
+    }
+  end,
+}
+
 local function tabsFor()
   local out = {}
   local officer = A().iAmOfficer()
-  local order = { "me", "members", "teams", "crafters", "raids", "sync", "help" }
+  local order = { "home", "me", "calendar", "prep", "members", "teams", "crafters", "raids", "sync", "report", "help" }
+  local lead = isLead(A().hub())
   for _, id in ipairs(order) do
-    if not TAB[id].officer or officer then out[#out + 1] = id end
+    if (not TAB[id].officer or officer) and (not TAB[id].lead or lead) then out[#out + 1] = id end
   end
   if not officer and syncMode == "probe" then out[#out + 1] = "sync" end
   return out
@@ -1201,6 +1953,7 @@ end
 local function selectTab(id, mode)
   local view = TAB[id]
   if not view then return end
+  local turned = current ~= id
   current = id
   for tid, t in pairs(TAB) do
     if t.frame then t.frame:SetShown(tid == id) end
@@ -1215,9 +1968,10 @@ local function selectTab(id, mode)
     view.frame:SetPoint("TOPLEFT", window.Inset, "TOPLEFT", 8, -8)
     view.frame:SetPoint("BOTTOMRIGHT", window.Inset, "BOTTOMRIGHT", -8, 8)
   else
-    local topY = (#tabsFor() > 1) and -130 or -100
-    view.frame:SetPoint("TOPLEFT", window, "TOPLEFT", 14, topY)
-    view.frame:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -14, 44)
+    view.frame:SetPoint("TOPLEFT", window.rightPage, "TOPLEFT", 30, -84)
+    view.frame:SetPoint("BOTTOMRIGHT", window.rightPage, "BOTTOMRIGHT", -22, 38)
+    window.titleText:SetText(view.title or view.label)
+    if turned then fadeIn(view.frame, 0.3) end
   end
   view.frame:Show()
   DB().my.tab = id
@@ -1225,74 +1979,50 @@ local function selectTab(id, mode)
   UI.Refresh(true, mode)
 end
 
-local function layoutNativeTabs()
-  for _, b in ipairs(tabButtons or {}) do b:Hide() end
-  tabButtons = tabButtons or {}
-  local ids = tabsFor()
-  local prev
-  for i, id in ipairs(ids) do
-    local b = tabButtons[i]
-    if not b then
-      b = CreateFrame("Button", nil, window, tabTemplate)
-      tabButtons[i] = b
-    end
-    b.id = id
-    b:SetID(i)
-    b:SetText("|T" .. MEDIA .. (TAB[id].icon or "crest") .. ":16:16|t " .. TAB[id].label)
-    b:ClearAllPoints()
-    if prev then b:SetPoint("LEFT", prev, "RIGHT", -4, 0) else b:SetPoint("TOPLEFT", window, "BOTTOMLEFT", 14, 3) end
-    if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 6, nil, 70) end
-    b:SetScript("OnClick", function() selectTab(id) end)
-    b:Show()
-    prev = b
-  end
-  if #ids <= 1 then for _, b in ipairs(tabButtons) do b:Hide() end end
-  applyTheme()
-end
-
+local NUM = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII" }
 local function layoutTabs()
-  if native then return layoutNativeTabs() end
   for _, b in ipairs(tabButtons or {}) do b:Hide() end
   tabButtons = tabButtons or {}
   local ids = tabsFor()
-  local x = 16
   for i, id in ipairs(ids) do
     local b = tabButtons[i]
     if not b then
-      b = CreateFrame("Button", nil, window)
-      b:SetSize(106, 30)
-      b.bg = solid(b, "BACKGROUND", pal.row, 1)
-      b.bg:SetAllPoints()
-      b.sel = solid(b, "ARTWORK", pal.trim, 1)
-      b.sel:SetPoint("BOTTOMLEFT")
-      b.sel:SetPoint("BOTTOMRIGHT")
-      b.sel:SetHeight(3)
-      b.hl = solid(b, "HIGHLIGHT", pal.rowHi, 0.7)
-      b.hl:SetAllPoints()
-      b.icon = b:CreateTexture(nil, "OVERLAY")
-      b.icon:SetSize(20, 20)
-      b.icon:SetPoint("LEFT", 8, 0)
-      b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-      b.text:SetPoint("LEFT", b.icon, "RIGHT", 5, 0)
+      b = CreateFrame("Button", nil, window.leftPage)
+      b:SetSize(196, 30)
+      b.ribbon = b:CreateTexture(nil, "BACKGROUND")
+      b.ribbon:SetTexture(MEDIA .. "ribbon")
+      b.ribbon:SetPoint("TOPLEFT", -14, 1)
+      b.ribbon:SetPoint("BOTTOMRIGHT", -4, -1)
+      b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+      b.hl:SetTexture(WHITE)
+      b.hl:SetVertexColor(0.35, 0.2, 0.05, 0.12)
+      b.hl:SetPoint("TOPLEFT", 10, 0)
+      b.hl:SetPoint("BOTTOMRIGHT", -14, 0)
+      b.num = b:CreateFontString(nil, "OVERLAY", "DSA_Small")
+      b.num:SetPoint("LEFT", 16, 0)
+      b.num:SetWidth(26)
+      b.num:SetJustifyH("LEFT")
+      b.text = b:CreateFontString(nil, "OVERLAY", "DSA_Nav")
+      b.text:SetPoint("LEFT", 46, 0)
+      b:SetScript("OnEnter", function(s) s.text:SetPoint("LEFT", 52, 0) end)
+      b:SetScript("OnLeave", function(s) s.text:SetPoint("LEFT", 46, 0) end)
       tabButtons[i] = b
     end
     b.id = id
     b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", window, "TOPLEFT", x, -92)
+    b:SetPoint("TOPLEFT", window.leftPage, "TOPLEFT", 0, -138 - (i - 1) * 32)
+    b.num:SetText(NUM[i] or tostring(i))
     b.text:SetText(TAB[id].label)
-    b.icon:SetTexture(MEDIA .. (TAB[id].icon or "crest"))
-    b:SetScript("OnClick", function() selectTab(id) end)
+    b:SetScript("OnClick", function() if current ~= id then snd("page") end selectTab(id) end)
     b:Show()
-    x = x + 108
   end
-  window.tabBar:SetShown(#ids > 1)
-  for _, b in ipairs(tabButtons) do if b:IsShown() then b:SetShown(#ids > 1) end end
   applyTheme()
 end
 
 -- Uses the game's own window frame and tabs when this client has them, and a plain
 -- look-alike when it does not, so the window always opens.
 local function makeWindowFrame()
+  if true then return CreateFrame("Frame", "DalaranSharpAssistantWindow", UIParent) end
   local tmpl
   for _, t in ipairs({ "PanelTabButtonTemplate", "CharacterFrameTabButtonTemplate" }) do
     local ok, b = pcall(CreateFrame, "Button", nil, UIParent, t)
@@ -1340,62 +2070,103 @@ local function createWindow()
       elseif f.TitleContainer and f.TitleContainer.TitleText then f.TitleContainer.TitleText:SetText("Dalaran Sharp Assistant") end
     end)
   else
-    f.panelBg = solid(f, "BACKGROUND", pal.panel, 0.98)
-    f.panelBg:SetAllPoints()
-    f.bannerBg = solid(f, "BORDER", pal.banner, 1)
-    f.bannerBg:SetPoint("TOPLEFT")
-    f.bannerBg:SetPoint("TOPRIGHT")
-    f.bannerBg:SetHeight(86)
-    f.bannerLow = solid(f, "BORDER", pal.bannerLow, 1)
-    f.bannerLow:SetPoint("TOPLEFT", 0, -56)
-    f.bannerLow:SetPoint("TOPRIGHT", 0, -56)
-    f.bannerLow:SetHeight(30)
-    f.trim = solid(f, "ARTWORK", pal.trim, 1)
-    f.trim:SetPoint("TOPLEFT", 0, -86)
-    f.trim:SetPoint("TOPRIGHT", 0, -86)
-    f.trim:SetHeight(2)
-    f.trim2 = solid(f, "ARTWORK", pal.edge, 1)
-    f.trim2:SetPoint("TOPLEFT", 0, 0)
-    f.trim2:SetPoint("TOPRIGHT", 0, 0)
-    f.trim2:SetHeight(1)
-    f.edgeL = solid(f, "ARTWORK", pal.edge, 1)
-    f.edgeL:SetPoint("TOPLEFT")
-    f.edgeL:SetPoint("BOTTOMLEFT")
-    f.edgeL:SetWidth(1)
-    f.edgeR = solid(f, "ARTWORK", pal.edge, 1)
-    f.edgeR:SetPoint("TOPRIGHT")
-    f.edgeR:SetPoint("BOTTOMRIGHT")
-    f.edgeR:SetWidth(1)
-    f.edgeB = solid(f, "ARTWORK", pal.edge, 1)
-    f.edgeB:SetPoint("BOTTOMLEFT")
-    f.edgeB:SetPoint("BOTTOMRIGHT")
-    f.edgeB:SetHeight(1)
+    -- the cover: leather in the tabard's color, with a stamped trim
+    f.cover = f:CreateTexture(nil, "BACKGROUND")
+    f.cover:SetTexture(MEDIA .. "leather")
+    f.cover:SetAllPoints()
+    f.goldBits = {}
+    local function goldLine(p1, x1, y1, p2, x2, y2, w, h)
+      local t = f:CreateTexture(nil, "BORDER")
+      t:SetTexture(WHITE)
+      t:SetPoint(p1, x1, y1) t:SetPoint(p2, x2, y2)
+      if w then t:SetWidth(w) end
+      if h then t:SetHeight(h) end
+      t.a = 0.7
+      f.goldBits[#f.goldBits + 1] = t
+    end
+    goldLine("TOPLEFT", 38, -12, "TOPRIGHT", -38, -12, nil, 2)
+    goldLine("BOTTOMLEFT", 38, 12, "BOTTOMRIGHT", -38, 12, nil, 2)
+    goldLine("TOPLEFT", 12, -38, "BOTTOMLEFT", 12, 38, 2, nil)
+    goldLine("TOPRIGHT", -12, -38, "BOTTOMRIGHT", -12, 38, 2, nil)
+    local function goldCorner(p, x, y, u1, u2, v1, v2)
+      local t = f:CreateTexture(nil, "BORDER")
+      t:SetTexture(MEDIA .. "corner")
+      t:SetSize(32, 32)
+      t:SetPoint(p, x, y)
+      t:SetTexCoord(u1, u2, v1, v2)
+      f.goldBits[#f.goldBits + 1] = t
+    end
+    goldCorner("TOPLEFT", 8, -8, 0, 1, 0, 1)
+    goldCorner("TOPRIGHT", -8, -8, 1, 0, 0, 1)
+    goldCorner("BOTTOMLEFT", 8, 8, 0, 1, 1, 0)
+    goldCorner("BOTTOMRIGHT", -8, 8, 1, 0, 1, 0)
+    -- two parchment pages
+    local SPLIT = 226
+    f.leftPage = CreateFrame("Frame", nil, f)
+    f.leftPage:SetPoint("TOPLEFT", 30, -30)
+    f.leftPage:SetPoint("BOTTOMLEFT", 30, 30)
+    f.leftPage:SetWidth(SPLIT - 30)
+    f.rightPage = CreateFrame("Frame", nil, f)
+    f.rightPage:SetPoint("TOPLEFT", SPLIT, -30)
+    f.rightPage:SetPoint("BOTTOMRIGHT", -30, 30)
+    local lp = f.leftPage:CreateTexture(nil, "BACKGROUND")
+    lp:SetTexture(MEDIA .. "page")
+    lp:SetAllPoints()
+    lp:SetTexCoord(0, 0.42, 0, 1)
+    local rp = f.rightPage:CreateTexture(nil, "BACKGROUND")
+    rp:SetTexture(MEDIA .. "page")
+    rp:SetAllPoints()
+    local spine = f.rightPage:CreateTexture(nil, "BORDER")
+    spine:SetTexture(MEDIA .. "spine")
+    spine:SetPoint("TOPLEFT", f, "TOPLEFT", SPLIT - 22, -30)
+    spine:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", SPLIT - 22, 30)
+    spine:SetWidth(44)
+    -- left page: the guild and the table of contents
+    f.guildText = f.leftPage:CreateFontString(nil, "OVERLAY", "DSA_Head")
+    f.guildText:SetPoint("TOP", 0, -78)
+    f.guildText:SetText(A().guildName or "Guild")
+    f.ledgerText = f.leftPage:CreateFontString(nil, "OVERLAY", "DSA_Small")
+    f.ledgerText:SetPoint("TOP", f.guildText, "BOTTOM", 0, -4)
+    f.ledgerText:SetText("G U I L D   L E D G E R")
+    local l1 = f.leftPage:CreateTexture(nil, "ARTWORK")
+    l1:SetTexture(MEDIA .. "inkline")
+    l1:SetPoint("TOPLEFT", 18, -126) l1:SetPoint("TOPRIGHT", -22, -126) l1:SetHeight(3)
+    local l2 = f.leftPage:CreateTexture(nil, "ARTWORK")
+    l2:SetTexture(MEDIA .. "inkline")
+    l2:SetPoint("BOTTOMLEFT", 18, 50) l2:SetPoint("BOTTOMRIGHT", -22, 50) l2:SetHeight(3)
+    f.sideState = f.leftPage:CreateFontString(nil, "OVERLAY", "DSA_Body")
+    f.sideState:SetPoint("BOTTOM", -2, 28)
+    f.sideVer = f.leftPage:CreateFontString(nil, "OVERLAY", "DSA_Small")
+    f.sideVer:SetPoint("BOTTOM", -2, 12)
+    -- right page: chapter title
+    f.titleText = f.rightPage:CreateFontString(nil, "OVERLAY", "DSA_Title")
+    f.titleText:SetPoint("TOPLEFT", 30, -26)
+    local l3 = f.rightPage:CreateTexture(nil, "ARTWORK")
+    l3:SetTexture(MEDIA .. "inkline")
+    l3:SetPoint("TOPLEFT", 26, -66) l3:SetPoint("TOPRIGHT", -22, -66) l3:SetHeight(3)
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -2, -2)
+    close:SetFrameLevel((f:GetFrameLevel() or 1) + 40)
     close:SetScript("OnClick", function() f:Hide() end)
-    f.tabBar = solid(f, "BACKGROUND", pal.bannerLow, 0.6)
-    f.tabBar:SetPoint("TOPLEFT", 0, -90)
-    f.tabBar:SetPoint("TOPRIGHT", 0, -90)
-    f.tabBar:SetHeight(34)
   end
 
   -- crest: a shield filled with the tabard background color, the live emblem, and a gold frame.
   -- It lives in its own frame above the window art, so it sits in the portrait ring.
   f.crestAnchor = CreateFrame("Frame", nil, f)
-  f.crestAnchor:SetFrameLevel((f:GetFrameLevel() or 1) + 20)
+  f.crestAnchor:SetFrameLevel((f:GetFrameLevel() or 1) + 25)
   if native then
     f.crestAnchor:SetSize(66, 66)
     if portrait then f.crestAnchor:SetPoint("CENTER", portrait, "CENTER", 0, 0) else f.crestAnchor:SetPoint("TOPLEFT", f, "TOPLEFT", -6, 8) end
   else
-    f.crestAnchor:SetSize(80, 80)
-    f.crestAnchor:SetPoint("TOPLEFT", 14, -3)
+    f.crestAnchor:SetSize(58, 58)
+    f.crestAnchor:SetPoint("TOP", f.leftPage, "TOP", -2, -14)
   end
   f.crestFill = f.crestAnchor:CreateTexture(nil, "ARTWORK")
   f.crestFill:SetTexture(MEDIA .. "crest_fill")
   f.crestFill:SetAllPoints(f.crestAnchor)
   f.crestEm = f.crestAnchor:CreateTexture(nil, "ARTWORK")
   f.crestEm:SetDrawLayer("ARTWORK", 1)
-  f.crestEm:SetSize(native and 38 or 46, native and 38 or 46)
+  f.crestEm:SetSize(native and 38 or 34, native and 38 or 34)
   f.crestEm:SetPoint("CENTER", f.crestAnchor, "CENTER", 0, 2)
   f.crestEm:Hide()
   f.crestFrame = f.crestAnchor:CreateTexture(nil, "ARTWORK")
@@ -1418,25 +2189,25 @@ local function createWindow()
   f.crestHit:SetScript("OnLeave", untip)
 
   if native then
-    f.subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.subText = f:CreateFontString(nil, "OVERLAY", "DSA_Row")
     f.subText:SetPoint("TOPRIGHT", f, "TOPRIGHT", -34, -9)
     f.subText:SetJustifyH("RIGHT")
   else
-    f.titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.titleText:SetPoint("TOPLEFT", f.crestAnchor, "TOPRIGHT", 14, -14)
-    f.subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.subText:SetPoint("TOPLEFT", f.titleText, "BOTTOMLEFT", 0, -4)
+    f.subText = f.rightPage:CreateFontString(nil, "OVERLAY", "DSA_Small")
+    f.subText:SetPoint("BOTTOMRIGHT", f.rightPage, "TOPRIGHT", -48, -58)
+    f.subText:SetJustifyH("RIGHT")
   end
 
-  f.flash = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  f.flash:SetPoint("BOTTOMLEFT", 16, native and 6 or 18)
-  f.flash:SetPoint("RIGHT", -140, 0)
+  f.flash = f:CreateFontString(nil, "OVERLAY", "DSA_Body")
+  f.flash:SetPoint("BOTTOMLEFT", f.rightPage, "BOTTOMLEFT", 30, 14)
+  f.flash:SetPoint("RIGHT", f.rightPage, "RIGHT", -30, 0)
   f.flash:SetJustifyH("LEFT")
-  local ver = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  ver:SetPoint("BOTTOMRIGHT", -16, native and 8 or 8)
-  ver:SetText("v" .. A().version)
+  if f.sideVer then f.sideVer:SetText("v" .. A().version) end
 
+  f:SetScript("OnHide", function() snd("close") end)
   f:SetScript("OnShow", function()
+    snd("open")
+    fadeIn(f, 0.2)
     refreshCrest()
     refreshBanner()
   end)
@@ -1455,14 +2226,18 @@ function UI.Refresh(force, mode)
     local ok, err = pcall(view.obj.Refresh, mode)
     if not ok then flash("display error: " .. tostring(err), true) end
   end
-  if flashUntil and time() > flashUntil then window.flash:SetText("") flashUntil = nil end
+  if flashUntil and time() > flashUntil then window.flash:SetText("") flashUntil = nil if window.quip then window.quip:Show() end end
   applyTheme()
 end
 
 -- view: nil (last tab), a tab id, or export / import / guild / probe
 function UI.Show(view, text)
-  if not window then createWindow() end
   local api = A()
+  if not api.allowed() then
+    api.say(api.guildCheck() == nil and "still waiting for the game to load your guild. Try again in a few seconds." or ("this addon is for members of " .. api.guildName .. ". It is switched off on this character."))
+    return
+  end
+  if not window then createWindow() end
   local officer = api.iAmOfficer()
   local id, mode = view, nil
   if syncMode == "probe" and view ~= "probe" then syncMode = "export" end
@@ -1471,7 +2246,7 @@ function UI.Show(view, text)
   elseif view == "guild" then id = "teams"
   end
   if not id then id = DB().my.tab end
-  if not id or not TAB[id] or (TAB[id].officer and not officer and syncMode ~= "probe") then id = "me" end
+  if not id or not TAB[id] or (TAB[id].officer and not officer and syncMode ~= "probe") or (TAB[id].lead and not isLead(api.hub())) then id = "home" end
   window:Show()
   refreshCrest()
   refreshBanner()
@@ -1492,22 +2267,41 @@ local function placeMinimap(b)
   b:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * 80, math.sin(angle) * 80)
 end
 
+local mmButton, mmIcon
+local function paused() return DB().my and DB().my.paused end
+local function styleMinimap()
+  if not mmButton then return end
+  if DB().my and DB().my.mmHidden then mmButton:Hide() else mmButton:Show() end
+  if mmIcon then
+    if mmIcon.SetDesaturated then mmIcon:SetDesaturated(paused() and true or false) end
+    mmIcon:SetAlpha(paused() and 0.5 or 1)
+  end
+end
+function UI.Minimap() styleMinimap() end
+
 local function makeMinimap()
   if not Minimap then return end
   local b = CreateFrame("Button", "DalaranSharpMinimapButton", Minimap)
-  b:SetSize(32, 32)
+  mmButton = b
   b:SetFrameStrata("MEDIUM")
   b:SetFrameLevel(8)
+  b:SetSize(32, 32)
+  local bgt = b:CreateTexture(nil, "BACKGROUND")
+  bgt:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+  bgt:SetSize(22, 22)
+  bgt:SetPoint("CENTER", 0, 1)
   local ic = b:CreateTexture(nil, "ARTWORK")
   ic:SetTexture(ICON)
   ic:SetSize(20, 20)
   ic:SetPoint("CENTER", 0, 1)
   ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  mmIcon = ic
   local ring = b:CreateTexture(nil, "OVERLAY")
   ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
   ring:SetSize(54, 54)
   ring:SetPoint("TOPLEFT")
   b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   b:RegisterForDrag("LeftButton")
   b:SetScript("OnDragStart", function(self)
     self:SetScript("OnUpdate", function()
@@ -1519,14 +2313,20 @@ local function makeMinimap()
     end)
   end)
   b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-  b:SetScript("OnClick", function()
-    if window and window:IsShown() then window:Hide() else UI.Show() end
+  b:SetScript("OnClick", function(_, btn)
+    if btn == "RightButton" then
+      DB().my.paused = not DB().my.paused or nil
+      print("|cff66ccffDalaran Sharp Assistant:|r sharing and syncing are " .. (DB().my.paused and "OFF." or "ON."))
+      styleMinimap()
+      if UI.Refresh then pcall(UI.Refresh) end
+    elseif window and window:IsShown() then window:Hide() else UI.Show() end
   end)
   b:SetScript("OnEnter", function(self)
-    tip(self, { "Dalaran Sharp Assistant", "Click to open or close.", "Drag to move this button." })
+    tip(self, { "Dalaran Sharp Assistant", paused() and "Sharing and syncing: OFF" or "Sharing and syncing: ON", "Left-click: open or close.", "Right-click: turn sharing on or off.", "Drag: move this button." })
   end)
   b:SetScript("OnLeave", untip)
   placeMinimap(b)
+  styleMinimap()
 end
 
 function UI.Init()

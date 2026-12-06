@@ -3,13 +3,16 @@
 --   officers     : the full window below, plus the desktop helper upload
 --   game -> sheet : /dsa > Export, paste into Guild Hub > Import from addon
 --   sheet -> game : Guild Hub > Copy for addon, paste into /dsa > Import
---   officer -> officer : sheet data is passed on automatically over the guild channel
+--   hub -> everyone : the desktop helper writes the Hub's data into HubData.lua; whoever loads it (an officer)
+--                     passes it on over the guild channel, so every member can look up who crafts what
+--   Only works for characters in the guild named below. On any other character it stays switched off.
 -- This addon never hooks or modifies Blizzard code.
 local ADDON, ns = ...
-local VERSION = "2.3.1"
+local VERSION = "2.12.0"
 local PREFIX = "DSHUB"
 local CHUNK = 220
 local LOOT_MIN_QUALITY = 4 -- epic and above
+local GUILD_NAME = "Dalaran Sharp" -- the addon does nothing on a character that is not in this guild
 local OFFICER_RANK = 3 -- guild rank index: 0-1 guild masters, 2 officers, 3 leads
 local STALE_DAYS = 14   -- ask a member to reopen a profession window after this long
 -- Professions with no window to open (nothing to craft), so we never ask anyone to open them.
@@ -82,6 +85,16 @@ local function try(fn, ...)
   if ok then return a, b, c, d, e end
 end
 
+-- The guild lock. true: this character is in the guild. false: it is not. nil: the game has not said yet.
+local function guildCheck()
+  if not IsInGuild or not IsInGuild() then return false end
+  local g = try(GetGuildInfo, "player")
+  if not g or secret(g) or g == "" then return nil end
+  return g == GUILD_NAME
+end
+local function allowed() return guildCheck() == true and not (DB and DB.my and DB.my.paused) end
+local function isPaused() return DB and DB.my and DB.my.paused and true or false end
+
 local function checksum(s)
   local h = 5381
   for i = 1, #s do h = (h * 33 + s:byte(i)) % 2147483647 end
@@ -129,6 +142,51 @@ local function scanProfessionList(p)
   end
 end
 
+-- Cooldown recipes (transmutes and the like): remembers when each one is ready again, as a clock time.
+-- The client call differs between game versions, so each is tried in turn and a failure is ignored.
+local CD_PATTERN = { "^Transmute", "Mooncloth", "Salt Shaker", "^Refine Deeprock", "^Brilliant Glass" }
+local function recipeCooldown(id)
+  local T = C_TradeSkillUI
+  if T and T.GetRecipeCooldown then
+    local ok, a = pcall(T.GetRecipeCooldown, id)
+    if ok and type(a) == "number" and not secret(a) then return a end
+  end
+  if C_Spell and C_Spell.GetSpellCooldown then
+    local ok, c = pcall(C_Spell.GetSpellCooldown, id)
+    if ok and type(c) == "table" and not secret(c.duration) then
+      if (c.duration or 0) > 1.5 and c.startTime and c.startTime > 0 then return math.max(0, c.startTime + c.duration - GetTime()) end
+      return 0
+    end
+  elseif GetSpellCooldown then
+    local ok, start, dur = pcall(GetSpellCooldown, id)
+    if ok and type(dur) == "number" and not secret(dur) then
+      if dur > 1.5 and start and start > 0 then return math.max(0, start + dur - GetTime()) end
+      return 0
+    end
+  end
+end
+
+local function scanCooldowns(p)
+  p.cds = p.cds or {}
+  for _, prof in pairs(p.profs or {}) do
+    for _, id in ipairs(prof.recipes or {}) do
+      local name = type(id) == "number" and DB.names[id]
+      if name then
+        for _, pat in ipairs(CD_PATTERN) do
+          if name:find(pat) then
+            local left = recipeCooldown(id)
+            if left then
+              name = name:gsub("[=|;,~^]", " ")
+              p.cds[name] = left > 0 and (time() + math.floor(left)) or 0
+            end
+            break
+          end
+        end
+      end
+    end
+  end
+end
+
 local function scanSelf()
   local p = DB.profiles[me] or {}
   DB.profiles[me] = p
@@ -139,6 +197,7 @@ local function scanSelf()
   pcall(scanSpec, p)
   pcall(scanGear, p)
   pcall(scanProfessionList, p)
+  pcall(scanCooldowns, p)
   p.spec = DB.my.spec or p.autoSpec or ""
   p.role = DB.my.role or p.autoRole or ""
   p.main = DB.my.main or ""
@@ -323,6 +382,9 @@ local function packProfile(p)
     local prof = p.profs[name]
     parts[#parts + 1] = tconcat({ "P", clean(name), prof.skill or 0, prof.max or 0, tconcat(prof.recipes or {}, ",") }, ";")
   end
+  local cd = {}
+  for name, at in pairs(p.cds or {}) do cd[#cd + 1] = name .. "=" .. at end
+  if #cd > 0 then table.sort(cd) parts[#parts + 1] = "C;" .. tconcat(cd, "|") end
   return tconcat(parts, "~")
 end
 
@@ -343,6 +405,9 @@ local function unpackProfile(s)
         for v in list:gmatch("[^,]+") do recipes[#recipes + 1] = tonumber(v) or v end
         p.profs[name] = { skill = tonumber(skill), max = tonumber(max), recipes = recipes }
       end
+    elseif kind == "C" then
+      p.cds = {}
+      for name, at in rest:gmatch("([^=|]+)=(%d+)") do p.cds[name] = tonumber(at) end
     elseif kind == "E" then
       for slot, id, name in rest:gmatch("(%d+)=(%d+)=([^,]*)") do
         p.gear[#p.gear + 1] = { slot = tonumber(slot), id = tonumber(id), name = name }
@@ -361,7 +426,7 @@ local onHubMessage -- defined further down, with the spreadsheet data code
 local lastFullSend, lastHello, helloHash, tokens = 0, 0, nil, 4
 
 local function sendRaw(text)
-  if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not IsInGuild() then return true end
+  if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not allowed() then return true end
   local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, text, "GUILD")
   if not ok then return true end -- blocked outright: drop it
   return result == nil or result == true or result == 0
@@ -415,14 +480,80 @@ local function sendFull()
   end
 end
 
+-- Reports: a bug or a request typed in the addon travels to the officers. Their export carries it
+-- to the Guild Hub, which files it. The sender sees a receipt once an officer holds it.
+local reportPartial, reportAcked = {}, {}
+local function sendReport(r)
+  r.tries, r.lastTry = (r.tries or 0) + 1, time()
+  local n = math.max(1, math.ceil(#r.text / 170))
+  for i = 1, n do
+    enqueue(tconcat({ "F", r.id, i, n, r.kind, r.t, r.ver or "", r.text:sub((i - 1) * 170 + 1, i * 170) }, "^"))
+  end
+end
+
+local function submitReport(kind, text)
+  if not allowed() then return nil, "This only works for guild members." end
+  text = tostring(text or ""):gsub("[%^|\r\n]", " ")
+  text = text:gsub("%s+", " ")
+  text = text:gsub("^ ", ""):sub(1, 600)
+  if #text < 8 then return nil, "Write a little more first." end
+  local id = checksum(me .. text .. time()):sub(1, 8)
+  local r = { id = id, who = me, kind = (kind == "bug") and "bug" or "request", text = text, t = time(), ver = VERSION, mine = true }
+  if iAmOfficer() then r.held, r.ack = true, me end
+  DB.reports[id] = r
+  sendReport(r)
+  return r
+end
+
+local function resendReports()
+  for id, r in pairs(DB.reports or {}) do
+    if time() - (r.t or 0) > 45 * 86400 then
+      DB.reports[id] = nil
+    elseif r.mine and not r.ack and time() - (r.lastTry or 0) > 900 and (r.tries or 0) < 60 then
+      sendReport(r)
+    end
+  end
+end
+
 local function onAddonMessage(prefix, text, channel, sender)
-  if prefix ~= PREFIX or secret(text) or secret(sender) then return end
+  if prefix ~= PREFIX or secret(text) or secret(sender) or not allowed() then return end
   sender = short(sender)
   if not sender or sender == me then return end
   local kind, rest = text:match("^(%u)%^(.*)$")
   -- Members only ever answer a request for their own data; officers collect everything.
+  -- The Hub's data (U, V, W, Y) goes to everyone in the guild.
+  if kind == "U" or kind == "V" or kind == "W" or kind == "Y" then return onHubMessage(kind, rest, sender) end
+  if kind == "G" then
+    local id = rest:match("^(%w+)$")
+    if id and isOfficer(sender) then
+      reportAcked[id] = time()
+      local r = DB.reports[id]
+      if r and r.mine and not r.ack then r.ack = sender end
+    end
+    return
+  end
   if kind ~= "Q" and kind ~= "K" and not iAmOfficer() then return end
-  if kind == "V" or kind == "W" or kind == "Y" then return onHubMessage(kind, rest, sender) end
+  if kind == "F" then
+    local id, i, n, k, t, ver, chunk = rest:match("^(%w+)%^(%d+)%^(%d+)%^(%a+)%^(%d+)%^([^%^]*)%^(.*)$")
+    i, n = tonumber(i), tonumber(n)
+    if not id or not i or not n or n > 8 or i > n then return end
+    local key = sender .. ">" .. id
+    local buf = reportPartial[key]
+    if not buf then buf = { n = n, parts = {}, got = 0 } reportPartial[key] = buf end
+    if not buf.parts[i] then buf.parts[i] = chunk buf.got = buf.got + 1 end
+    if buf.got == buf.n then
+      reportPartial[key] = nil
+      if not DB.reports[id] then
+        DB.reports[id] = { id = id, who = sender, kind = (k == "bug") and "bug" or "request", text = tconcat(buf.parts), t = tonumber(t) or time(), ver = ver, held = true }
+      end
+      C_Timer.After(1 + math.random() * 5, function()
+        if reportAcked[id] and time() - reportAcked[id] < 60 then return end
+        reportAcked[id] = time()
+        enqueue("G^" .. id)
+      end)
+    end
+    return
+  end
   if kind == "H" then
     local known = DB.profiles[sender]
     if known and known.hash == rest then known.seen = time() ackLater(sender, rest, 1500) return end
@@ -504,7 +635,11 @@ end
 ---------------------------------------------------------------------------
 local lastRosterScan = 0
 local function scanRoster()
-  if not IsInGuild() or time() - lastRosterScan < 5 then return end
+  if not allowed() then -- not in the guild (or not known yet): nobody is a member or an officer
+    if guildCheck() == false then known, online = {}, {} end
+    return
+  end
+  if time() - lastRosterScan < 5 then return end
   local total = GetNumGuildMembers()
   if not total or total == 0 then return end
   lastRosterScan = time()
@@ -649,7 +784,7 @@ local function parseSheet(text)
   end
   if not lines[1] or not lines[1]:find("^DSSHEET1%^") then return nil, "That is not the text from Guild Hub > Copy for addon." end
   if not lines[#lines]:find("^END%^") then return nil, "The text was cut off. Copy it again from the sheet." end
-  local h = { time = 0, teams = {}, roster = {}, byName = {}, crafters = {}, tiers = {}, assignments = {} }
+  local h = { time = 0, teams = {}, roster = {}, byName = {}, crafters = {}, tiers = {}, assignments = {}, profs = {}, classes = {}, away = {}, signups = {}, newRecipes = {} }
   for _, line in ipairs(lines) do
     local f = {}
     for v in (line .. "^"):gmatch("(.-)%^") do f[#f + 1] = v end
@@ -657,13 +792,37 @@ local function parseSheet(text)
     if kind == "DSSHEET1" then
       h.time = tonumber(f[2]) or 0
     elseif kind == "T" then
-      h.teams[#h.teams + 1] = { name = f[2], leads = split(f[3], ";") }
+      h.teams[#h.teams + 1] = { name = f[2], leads = split(f[3] or "", ";"), assists = split(f[4] or "", ";") }
     elseif kind == "R" then
       local r = { name = f[2], nick = f[3], class = f[4], role = f[5], spec = f[6], team = f[7], group = tonumber(f[8]), status = f[9], main = f[10], matched = f[11] == "1" }
       h.roster[#h.roster + 1] = r
       h.byName[r.name] = r
     elseif kind == "K" then
       h.crafters[#h.crafters + 1] = { prof = f[2], name = f[3], spec = f[4] }
+    elseif kind == "P" then -- P^name^profession^skill^max^recipe ids^when read^class : everyone's recipes, as the Hub holds them
+      if f[2] and f[2] ~= "" and f[3] and f[3] ~= "" then
+        local recipes = {}
+        for v in (f[6] or ""):gmatch("[^,]+") do recipes[#recipes + 1] = tonumber(v) or v end
+        h.profs[f[2]] = h.profs[f[2]] or {}
+        h.profs[f[2]][f[3]] = { skill = tonumber(f[4]) or 0, max = tonumber(f[5]) or 0, recipes = recipes, t = tonumber(f[7]) or 0 }
+        if f[8] and f[8] ~= "" then h.classes[f[2]] = f[8] end
+      end
+    elseif kind == "S" then -- S^title^start^name=status;... : Raid-Helper sign-ups for one event
+      local by, yes, no = {}, 0, 0
+      for _, pair in ipairs(split(f[4] or "", ";")) do
+        local who, st = pair:match("^(.-)=(%a+)$")
+        if who and who ~= "" then
+          by[who] = st
+          if st == "no" then no = no + 1 else yes = yes + 1 end
+        end
+      end
+      h.signups[#h.signups + 1] = { title = f[2] or "", at = tonumber(f[3]) or 0, by = by, yes = yes, no = no }
+    elseif kind == "N" then -- N^recipe^profession^crafter^when : recipes learned lately
+      if f[2] and f[2] ~= "" then h.newRecipes[#h.newRecipes + 1] = { name = f[2], prof = f[3] or "", who = f[4] or "", t = tonumber(f[5]) or 0 } end
+    elseif kind == "Z" then -- Z^name^first day^last day^note : time away, from the Hub's calendar
+      if f[2] and f[2] ~= "" and (f[3] or ""):find("^%d%d%d%d%-%d%d%-%d%d$") then
+        h.away[#h.away + 1] = { name = f[2], from = f[3], to = ((f[4] or ""):find("^%d%d%d%d%-%d%d%-%d%d$")) and f[4] or f[3], note = f[5] or "" }
+      end
     elseif kind == "I" then
       h.tiers[tonumber(f[2]) or f[4]] = { tier = tonumber(f[3]) or 2, name = f[4] }
     elseif kind == "B" then
@@ -706,10 +865,19 @@ local function decodeHub(data)
   return (body:gsub("\\n", "\n"))
 end
 
-local hubSent, hubAsked, hubParts = {}, {}, {}
+local hubSent, hubAsked, hubParts, hubTold = {}, {}, {}, {}
 
+-- Officers say which version of the Hub data they hold; anyone holding an older one asks for it.
 local function announceHub()
-  if hub and hub.time > 0 then enqueue("V^" .. hub.time) end
+  if hub and hub.time > 0 and iAmOfficer() then
+    hubTold[hub.time] = time()
+    enqueue("V^" .. hub.time)
+  end
+end
+
+-- Everyone asks once after logging in, so nobody waits for the next half-hourly announcement.
+local function askHub()
+  enqueue("U^" .. (hub and hub.time or 0))
 end
 
 local function importSheet(text, from)
@@ -720,10 +888,37 @@ local function importSheet(text, from)
   return true
 end
 
+-- The desktop helper writes the Hub's data into HubData.lua in this addon's folder. If that copy is
+-- newer than the one we hold, take it and tell the guild.
+local function loadHubFile()
+  local file = DalaranSharpHubData
+  DalaranSharpHubData = nil
+  if type(file) ~= "table" or type(file.lines) ~= "table" or #file.lines < 2 or not allowed() then return end
+  local ok, done = pcall(importSheet, tconcat(file.lines, "\n"), "the Guild Hub")
+  if ok and done then
+    DB.hubFile = time()
+    say("guild data loaded from the Guild Hub" .. (iAmOfficer() and ". It is being passed on to the guild." or "."))
+    announceHub()
+    if ns.UI and ns.UI.Refresh then pcall(ns.UI.Refresh, true) end
+  end
+end
+
 onHubMessage = function(kind, rest, sender)
-  if not isOfficer(sender) then return end
+  if kind == "U" then -- someone asks whether there is anything newer than what they hold
+    local stamp = tonumber(rest) or 0
+    if not iAmOfficer() or not hub or hub.time <= stamp then return end
+    local mine = hub.time
+    C_Timer.After(1 + math.random() * 6, function()
+      if not hub or hub.time ~= mine or (hubTold[mine] and time() - hubTold[mine] < 45) then return end
+      announceHub()
+    end)
+    return
+  end
+  -- Requests may come from any member; the data itself is only ever accepted from an officer.
+  if kind ~= "W" and not isOfficer(sender) then return end
   if kind == "V" then
     local stamp = tonumber(rest)
+    if stamp then hubTold[stamp] = time() end
     if not stamp or (hub and hub.time >= stamp) then return end
     C_Timer.After(2 + math.random() * 6, function()
       if (hub and hub.time >= stamp) or hubParts[stamp] or (hubAsked[stamp] and time() - hubAsked[stamp] < 90) then return end
@@ -756,6 +951,38 @@ onHubMessage = function(kind, rest, sender)
       if raw and importSheet(raw, sender) then say("guild data updated from " .. sender .. ".") end
     end
   end
+end
+
+-- Who can craft what: what members sent this character directly, topped up with what the Hub holds.
+local crafterCache, crafterStamp
+local function crafterProfiles()
+  local stamp = (hub and hub.time or 0)
+  for _, p in pairs(DB.profiles) do stamp = stamp + (p.seen or 0) % 100000 end
+  if crafterCache and crafterStamp == stamp then return crafterCache, stamp end
+  local out = {}
+  for name, p in pairs(DB.profiles) do
+    local profs = {}
+    for prof, info in pairs(p.profs or {}) do profs[prof] = info end
+    out[name] = { class = p.class, profs = profs }
+  end
+  for name, profs in pairs(hub and hub.profs or {}) do
+    local e = out[name]
+    if not e then
+      local r = hub.byName[name]
+      e = { class = hub.classes[name] or (r and r.class), profs = {} }
+      out[name] = e
+    end
+    for prof, info in pairs(profs) do
+      local mine = e.profs[prof]
+      if not mine or #(mine.recipes or {}) == 0 or (name ~= me and #info.recipes > #mine.recipes) then e.profs[prof] = info end
+    end
+  end
+  -- only level 60s: anyone the guild roster shows below 60 is left out
+  local lvl = {}
+  for _, m in ipairs(DB.roster or {}) do lvl[m.name] = m.level or 0 end
+  for name in pairs(out) do if lvl[name] and lvl[name] < 60 then out[name] = nil end end
+  crafterCache, crafterStamp = out, stamp
+  return out, stamp
 end
 
 local CLASS_HEX = { DRUID = "ff7c0a", HUNTER = "aad372", MAGE = "3fc7eb", PALADIN = "f48cba", PRIEST = "ffffff", ROGUE = "fff468", SHAMAN = "2e8bff", WARLOCK = "9e9ff5", WARRIOR = "c69b6d" }
@@ -950,6 +1177,12 @@ local function buildExport()
       add("P", clean(name), clean(prof), info.skill or 0, info.max or 0, tconcat(list, ";"), info.t or 0)
     end
   end
+  for _, name in ipairs(names) do
+    local p = DB.profiles[name]
+    if p and p.cds then
+      for recipe, at in pairs(p.cds) do add("X", clean(name), clean(recipe), at > 0 and math.max(0, at - time()) or 0, at) end
+    end
+  end
   for name, seen in pairs(DB.seen) do
     if not listed[name] and inGuild[name] and seen.role then
       add("C", clean(name), clean(seen.class), seen.level or 0, "", seen.role, 0, "", seen.t or 0, "raid")
@@ -963,6 +1196,12 @@ local function buildExport()
   end
   for _, l in ipairs(DB.loot) do
     add("L", l.t, clean(l.inst), clean(l.boss), clean(l.player), l.id, clean(l.name), l.q or 0, clean(l.slot))
+  end
+  for _, r in pairs(DB.reports or {}) do
+    if r.held then
+      local body = tostring(r.text or ""):gsub("[%^|\r\n]", " ")
+      add("F", r.id, clean(r.who), r.kind or "request", r.t or 0, clean(r.ver), body)
+    end
   end
   add("END", #out + 1)
   return tconcat(out, "\n"), #names
@@ -980,6 +1219,7 @@ local PROBE_API = {
   "GetProfessions", "GetProfessionInfo", "GetNumSkillLines", "GetSkillLineInfo",
   "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeInfo", "C_TradeSkillUI.IsTradeSkillLinked", "C_TradeSkillUI.IsTradeSkillGuild",
   "C_TradeSkillUI.GetBaseProfessionInfo", "C_TradeSkillUI.GetChildProfessionInfo", "C_TradeSkillUI.GetTradeSkillListLink", "C_TradeSkillUI.OpenTradeSkill",
+  "C_TradeSkillUI.GetRecipeCooldown", "C_Spell.GetSpellCooldown", "GetSpellCooldown", "C_Spell.GetSpellInfo",
   "C_TradeSkillUI.GetRecipeSchematic", "C_TradeSkillUI.GetRecipeOutputItemData", "GetNumTradeSkills", "GetTradeSkillInfo", "GetNumCrafts", "GetCraftInfo",
   "C_PartyInfo.InviteUnit", "InviteUnit", "C_PartyInfo.ConvertToRaid", "ConvertToRaid", "SetRaidSubgroup", "SwapRaidSubgroup", "PromoteToAssistant",
   "GetRaidRosterInfo", "UnitIsGroupLeader", "UnitIsGroupAssistant", "DoReadyCheck", "GetLootMethod", "C_PartyInfo.GetLootMethod", "SetLootMethod",
@@ -1274,6 +1514,8 @@ ns.api = {
   say = say,
   secret = secret,
   scanSelf = scanSelf,
+  submitReport = submitReport,
+  reports = function() return DB.reports or {} end,
   scanTradeSkill = scanTradeSkill,
   scanRoster = scanRoster,
   staleProfessions = staleProfessions,
@@ -1284,6 +1526,11 @@ ns.api = {
   buildExport = buildExport,
   buildProbe = buildProbe,
   importSheet = importSheet,
+  crafterProfiles = crafterProfiles,
+  allowed = allowed,
+  isPaused = isPaused,
+  guildCheck = guildCheck,
+  guildName = GUILD_NAME,
   announceHub = announceHub,
   logAttendance = logAttendance,
   myHash = myHash,
@@ -1328,6 +1575,23 @@ SLASH_DSASSISTANT1, SLASH_DSASSISTANT2, SLASH_DSASSISTANT3 = "/dsa", "/hub", "/s
 SlashCmdList.DSASSISTANT = function(input)
   local cmd, arg = (input or ""):match("^(%S*)%s*(.-)%s*$")
   cmd = cmd:lower()
+  local g = guildCheck()
+  if g == true and (cmd == "off" or cmd == "on" or cmd == "pause" or cmd == "resume") then
+    DB.my.paused = (cmd == "off" or cmd == "pause") or nil
+    say(DB.my.paused and "sharing and syncing are OFF. Nothing is sent or received until you turn it on with /dsa on." or "sharing and syncing are ON.")
+    if UI and UI.Refresh then pcall(UI.Refresh) end
+    return
+  end
+  if g == true and cmd == "minimap" then
+    DB.my.mmHidden = not DB.my.mmHidden or nil
+    say("minimap button " .. (DB.my.mmHidden and "hidden. Type /dsa minimap to show it again." or "shown."))
+    if UI and UI.Minimap then pcall(UI.Minimap) end
+    return
+  end
+  if g ~= true then
+    say(g == nil and "still waiting for the game to load your guild. Try again in a few seconds." or ("this addon is for members of " .. GUILD_NAME .. ". It is switched off on this character."))
+    return
+  end
   if cmd == "" or cmd == "export" or cmd == "import" or cmd == "guild" then
     if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster) end
     if QueryGuildRecipes then pcall(QueryGuildRecipes) end
@@ -1411,6 +1675,7 @@ function handlers.ADDON_LOADED(name)
   DB.debug = {}
   DB.profiles, DB.names, DB.attendance, DB.loot, DB.my, DB.linked = DB.profiles or {}, DB.names or {}, DB.attendance or {}, DB.loot or {}, DB.my or {}, DB.linked or {}
   DB.seen = DB.seen or {}
+  DB.reports = DB.reports or {}
 end
 
 function handlers.PLAYER_LOGIN()
@@ -1426,23 +1691,30 @@ function handlers.PLAYER_LOGIN()
   pcall(scanRoster)
   if ns.UI and ns.UI.Init then pcall(ns.UI.Init) end
   C_Timer.NewTicker(1.2, pump)
-  C_Timer.After(20, function() scanSelf() pcall(scanTradeSkill) sendHello() announceHub() end)
-  C_Timer.After(45, function() if not InCombatLockdown() then pcall(remindStale) end end)
-  C_Timer.NewTicker(1800, function() if not InCombatLockdown() then pcall(remindStale) end end)
+  C_Timer.After(20, function()
+    if not allowed() then return end
+    scanSelf() pcall(scanTradeSkill) sendHello()
+    pcall(loadHubFile)
+    announceHub()
+    askHub()
+  end)
+  C_Timer.After(45, function() if allowed() and not InCombatLockdown() then pcall(remindStale) end end)
+  C_Timer.NewTicker(1800, function() if allowed() and not InCombatLockdown() then pcall(remindStale) end end)
   C_Timer.NewTicker(40, function() pcall(askMissing) end)
   C_Timer.NewTicker(90, function()
-    if not InCombatLockdown() then scanSelf() sendHello() end
+    if allowed() and not InCombatLockdown() then scanSelf() sendHello() pcall(resendReports) end
   end)
   C_Timer.NewTicker(1800, announceHub)
   C_Timer.After(8, function()
-    say(iAmOfficer() and "loaded. Type |cffffffff/dsa|r for the guild panel." or "loaded. It shares your professions with the guild officers by itself. |cffffffff/dsa|r shows what is shared.")
+    if not allowed() then return end
+    say(iAmOfficer() and "loaded. Type |cffffffff/dsa|r for the guild panel." or "loaded. It shares your professions with the guild by itself. |cffffffff/dsa|r shows what is shared and who crafts what.")
   end)
 end
 
 -- The game only writes saved data to disk at logout or reload, so the officers' export is
 -- prepared here, line by line, for the desktop helper to pick up and upload to the sheet.
 function handlers.PLAYER_LOGOUT()
-  if not DB or not me or not iAmOfficer() then return end
+  if not DB or not me or not iAmOfficer() or not allowed() then return end
   local ok, text = pcall(buildExport)
   if ok and text then
     local lines = {}
