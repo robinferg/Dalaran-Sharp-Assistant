@@ -1,5 +1,8 @@
 package-as: DalaranSharpAssistant
 
+move-folders:
+  DalaranSharpAssistant/DalaranSharpAssistant: DalaranSharpAssistant
+
 ignore:
   - README.md
   - .gitignore
