@@ -31,17 +31,25 @@ jobs:
         id: tag
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "Started from a tag; nothing to create."
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           version=$(grep -m1 '^## Version:' DalaranSharpAssistant/DalaranSharpAssistant.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r')
           if [[ -z "$version" ]]; then echo "No version found in the TOC."; exit 1; fi
           if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            echo "v$version is already released; nothing to do."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            if [[ "$(git rev-list -n1 "v$version")" != "$(git rev-parse HEAD)" ]]; then
+              echo "v$version is already released; nothing to do."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            git tag "v$version"
+            git push origin "v$version"
           fi
-          git tag "v$version"
-          git push origin "v$version"
-      - uses: BigWigsMods/packager@v2
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      # The packager only makes a release when it believes it was started by a tag, so tell it which one.
+      - name: Package and upload
         if: steps.tag.outputs.skip != 'true'
+        run: |
+          git clone -q --depth 1 --branch v2 https://github.com/BigWigsMods/packager "$RUNNER_TEMP/packager"
+          GITHUB_REF="refs/tags/${{ steps.tag.outputs.tag }}" GITHUB_REF_NAME="${{ steps.tag.outputs.tag }}" GITHUB_REF_TYPE=tag bash "$RUNNER_TEMP/packager/release.sh"

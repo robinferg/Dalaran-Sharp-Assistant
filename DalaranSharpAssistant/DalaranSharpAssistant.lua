@@ -8,7 +8,7 @@
 --   Only works for characters in the guild named below. On any other character it stays switched off.
 -- This addon never hooks or modifies Blizzard code.
 local ADDON, ns = ...
-local VERSION = "2.12.1"
+local VERSION = "2.12.2"
 local PREFIX = "DSHUB"
 local CHUNK = 220
 local LOOT_MIN_QUALITY = 4 -- epic and above
