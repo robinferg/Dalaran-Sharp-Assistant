@@ -8,8 +8,5 @@ Guild addon for WoW Forever (Dalaran Sharp).
 ## Install
 Copy the `DalaranSharpAssistant` folder into `World of Warcraft\_forever_\Interface\AddOns`.
 
-## Helper (officers only)
-`Helper/DSAUpload.ps1` reads the addon's saved data and posts it to the Hub. It is not part of the addon package.
-
 ## Releases
 Packaged with the CurseForge packager (`.pkgmeta`). Version lives in `DalaranSharpAssistant/DalaranSharpAssistant.toc`.
