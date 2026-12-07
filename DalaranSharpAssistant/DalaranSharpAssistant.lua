@@ -8,7 +8,7 @@
 --   Only works for characters in the guild named below. On any other character it stays switched off.
 -- This addon never hooks or modifies Blizzard code.
 local ADDON, ns = ...
-local VERSION = "2.12.2"
+local VERSION = "2.13.0"
 local PREFIX = "DSHUB"
 local CHUNK = 220
 local LOOT_MIN_QUALITY = 4 -- epic and above
@@ -784,7 +784,7 @@ local function parseSheet(text)
   end
   if not lines[1] or not lines[1]:find("^DSSHEET1%^") then return nil, "That is not the text from Guild Hub > Copy for addon." end
   if not lines[#lines]:find("^END%^") then return nil, "The text was cut off. Copy it again from the sheet." end
-  local h = { time = 0, teams = {}, roster = {}, byName = {}, crafters = {}, tiers = {}, assignments = {}, profs = {}, classes = {}, away = {}, signups = {}, newRecipes = {} }
+  local h = { time = 0, teams = {}, roster = {}, byName = {}, crafters = {}, tiers = {}, assignments = {}, profs = {}, classes = {}, away = {}, signups = {}, newRecipes = {}, plus = {} }
   for _, line in ipairs(lines) do
     local f = {}
     for v in (line .. "^"):gmatch("(.-)%^") do f[#f + 1] = v end
@@ -817,6 +817,8 @@ local function parseSheet(text)
         end
       end
       h.signups[#h.signups + 1] = { title = f[2] or "", at = tonumber(f[3]) or 0, by = by, yes = yes, no = no }
+    elseif kind == "O" then -- O^name^count : Gargul +1 totals
+      if f[2] and f[2] ~= "" then h.plus[f[2]] = tonumber(f[3]) or 0 end
     elseif kind == "N" then -- N^recipe^profession^crafter^when : recipes learned lately
       if f[2] and f[2] ~= "" then h.newRecipes[#h.newRecipes + 1] = { name = f[2], prof = f[3] or "", who = f[4] or "", t = tonumber(f[5]) or 0 } end
     elseif kind == "Z" then -- Z^name^first day^last day^note : time away, from the Hub's calendar
@@ -1138,6 +1140,33 @@ local function recipeDetail(id)
   return desc .. "~" .. tconcat(mats, "|")
 end
 
+-- Gargul (the loot addon), when this officer runs it too: +1 totals and what was awarded to whom.
+-- Gargul keeps names as "name-realm" in lower case; the Hub matches them to the roster.
+local function gargulLines(add)
+  local gdb = _G.GargulDB
+  if type(gdb) ~= "table" then return end
+  local function bare(n) return clean((tostring(n or ""):gsub("%-[^%-]*$", ""))) end
+  local po = gdb.PlusOnes
+  if type(po) == "table" and type(po.Totals) == "table" then
+    add("OT", (type(po.MetaData) == "table" and tonumber(po.MetaData.updatedAt)) or time())
+    for key, n in pairs(po.Totals) do
+      n = tonumber(n)
+      if type(key) == "string" and n and n ~= 0 then add("O", bare(key), n) end
+    end
+  end
+  if type(gdb.AwardHistory) == "table" then
+    local cutoff, count = time() - 60 * 86400, 0
+    for _, a in pairs(gdb.AwardHistory) do
+      if count >= 600 then break end
+      if type(a) == "table" and a.awardedTo and (tonumber(a.timestamp) or 0) > cutoff then
+        count = count + 1
+        local item = tostring(a.itemLink or ""):match("%[(.-)%]") or ""
+        add("G", tonumber(a.timestamp) or 0, bare(a.awardedTo), tonumber(a.itemID) or 0, clean(item), a.OS and 1 or 0, a.SR and 1 or 0)
+      end
+    end
+  end
+end
+
 local function buildExport()
   scanSelf()
   local out = {}
@@ -1197,6 +1226,7 @@ local function buildExport()
   for _, l in ipairs(DB.loot) do
     add("L", l.t, clean(l.inst), clean(l.boss), clean(l.player), l.id, clean(l.name), l.q or 0, clean(l.slot))
   end
+  pcall(gargulLines, add)
   for _, r in pairs(DB.reports or {}) do
     if r.held then
       local body = tostring(r.text or ""):gsub("[%^|\r\n]", " ")

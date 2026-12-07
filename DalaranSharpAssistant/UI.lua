@@ -256,6 +256,10 @@ local function teamMembers(hub, team)
   end)
   return out
 end
+local function plusTag(hub, name)
+  local n = hub and hub.plus and hub.plus[name]
+  return (n and n > 0) and ("  " .. AMBER .. "+" .. n .. "|r") or ""
+end
 local function inDays(i) return i == 0 and "tonight" or i == 1 and "tomorrow" or ("in " .. i .. " days") end
 
 local function ago(t)
@@ -792,6 +796,10 @@ TAB.me = {
               L:Row(22, { { x = 8, w = 110, t = GREY .. "Away that night|r" }, { x = 120, w = 400, t = #gone > 0 and (RED .. table.concat(gone, ", ") .. "|r") or (GREEN .. "nobody on the calendar|r") } })
             end
           end
+          local myPlus = hub.plus and hub.plus[api.me()]
+          if myPlus and myPlus > 0 then
+            L:Row(22, { { x = 8, w = 110, t = GREY .. "Loot +1s|r" }, { x = 120, w = 400, t = AMBER .. "+" .. myPlus .. "|r  " .. GREY .. "from Gargul|r" } }, { tip = { "Loot +1s", "Each main-spec item you win adds one. A higher +1 means others roll ahead of you." } })
+          end
           local jobs = 0
           for _, a in ipairs(hub.assignments or {}) do
             if a.team == mine.team then
@@ -922,6 +930,8 @@ TAB.members = {
             for _, z in ipairs(hub.away or {}) do
               if z.name == m.name and z.to >= today then gone[#gone + 1] = z.from .. (z.to ~= z.from and (" to " .. z.to) or "") .. ((z.note ~= "") and (" (" .. z.note .. ")") or "") end
             end
+            local po = hub.plus and hub.plus[m.name]
+            L:Row(22, { { x = 8, w = 110, t = GREY .. "Loot +1s|r" }, { x = 120, w = 500, t = (po and po > 0) and (AMBER .. "+" .. po .. "|r  " .. GREY .. "from Gargul|r") or (GREY .. "none|r") } })
             L:Row(22, { { x = 8, w = 110, t = GREY .. "Time away|r" }, { x = 120, w = 500, t = #gone > 0 and (AMBER .. table.concat(gone, "; ") .. "|r") or (GREY .. "nothing on the calendar|r") } })
           end
           L:Header("Professions", prof and "shared by their addon" or nil)
@@ -1534,8 +1544,18 @@ TAB.help = {
         L:Header("Keeping recipes up to date")
         L:Note("Open each profession window once (your professions book, then click the profession).")
         L:Note("After that, new recipes are picked up by themselves. Fishing, Herbalism and Skinning need nothing.")
+        L:Header("Minimap button")
+        local hidden = DB().my.mmHidden
+        L:Row(30, { { x = 8, w = 520, t = hidden and "The minimap button is hidden. /dsa still opens this ledger." or "The minimap button is showing. Left-click it to open this ledger." } },
+          { btn = { text = hidden and "Show it" or "Hide it", fn = function()
+            DB().my.mmHidden = (not DB().my.mmHidden) or nil
+            UI.Minimap()
+            flash(DB().my.mmHidden and "Minimap button hidden." or "Minimap button shown.")
+            UI.Refresh(true)
+          end } })
         L:Header("Commands")
-        L:Note(acc("/dsa") .. "  open or close this window        " .. acc("/dsa role tank|healer|dps") .. "  set your role")
+        L:Note(acc("/dsa") .. "  open or close this window        " .. acc("/dsa minimap") .. "  hide or show the minimap button")
+        L:Note(acc("/dsa role tank|healer|dps") .. "  set your role")
         L:Note(acc("/dsa spec <name>") .. "  set your spec        " .. acc("/dsa main <character>") .. "  mark this character as an alt")
         if api.iAmOfficer() then
           L:Note(acc("/dsa snap") .. "  log raid attendance now        " .. acc("/dsa probe") .. "  report what this game client supports")
@@ -1707,13 +1727,27 @@ TAB.home = {
         end
         if hub and #(hub.newRecipes or {}) > 0 then
           L:Header("New recipes in the guild", "learned in the last two weeks")
+          local known = {}
+          for _, e in pairs(buildIndex()) do known[e.prof .. "|" .. e.name:lower()] = e end
           for i, n in ipairs(hub.newRecipes) do
             if i > 6 then break end
+            local e = known[n.prof .. "|" .. n.name:lower()]
+            local base = e and recipeTip(e)
             L:Row(24, {
               { x = 8, w = 300, t = profIcon(n.prof, 14) .. WHITET .. n.name .. "|r" },
               { x = 312, w = 240, t = cname(n.who, hubClass(hub, n.who)) },
               { right = 8, w = 130, j = "RIGHT", t = GREY .. ago(n.t) .. "|r" },
-            }, { click = function() craftSearch = n.name:lower() craftProf = nil craftPick = nil snd("page") UI.Show("crafters") end, tip = { n.name, n.who .. " can now make this.", "Click to find it in Guild Crafters." } })
+            }, {
+              click = function() craftSearch = e and "" or n.name:lower() craftProf = nil craftPick = e snd("page") UI.Show("crafters") end,
+              tip = (not e) and { n.name, n.who .. " can now make this.", "Click to find it in Guild Crafters." } or nil,
+              -- the real item or spell tooltip, the same one the Crafters chapter shows
+              tipFn = e and function(owner)
+                base(owner)
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Learned by " .. n.who .. ". Click to open its page.", 0.8, 0.85, 1, true)
+                GameTooltip:Show()
+              end or nil,
+            })
           end
         end
         local held = 0
@@ -1840,7 +1874,7 @@ TAB.prep = {
           local tonight = row.away and (RED .. "away" .. ((row.away.note ~= "") and (": " .. row.away.note) or "") .. "|r") or row.inGroup and (GREEN .. "in the raid|r") or row.on and (WHITET .. "online|r") or (GREY .. "offline|r")
           L:Row(24, {
             { x = 8, w = 18, t = row.on and OK_ICON or "" },
-            { x = 30, w = 200, t = classIcon(cls, 16) .. cname(r.name, cls) },
+            { x = 30, w = 200, t = classIcon(cls, 16) .. cname(r.name, cls) .. plusTag(hub, r.name) },
             { x = 236, w = 40, t = tostring(r.group or "") },
             { x = 280, w = 70, t = ROLE_TAG[r.role] or (r.role or "") },
             { x = 356, w = 110, t = sign },
@@ -1848,6 +1882,7 @@ TAB.prep = {
           }, { btn = { text = "Invite", enabled = (row.on and not row.inGroup and r.name ~= api.me()) and true or false, fn = function() invite(r.name) flash("Invited " .. r.name .. ".") end }, tip = { r.name, (r.spec or "") .. "  " .. (r.status or ""), row.away and ("Away " .. row.away.from .. " to " .. row.away.to) or nil } })
         end
         if #rows == 0 then L:Note(GREY .. "Nobody is on this team in the Hub yet.|r") end
+        L:Note(GREY .. "An amber +1 after a name is their Gargul tally: items already won on a main-spec roll.|r")
         L:Note(GREY .. "Reminders whisper only raiders who are online and have not answered, at most once every half hour.|r")
         L:Finish()
       end,
