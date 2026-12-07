@@ -2299,7 +2299,11 @@ end
 local function placeMinimap(b)
   local angle = math.rad(DB().my.mmAngle or 215)
   b:ClearAllPoints()
-  b:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * 80, math.sin(angle) * 80)
+  -- sit on the rim of whatever size the minimap is (UI packs and minimap addons resize it)
+  local radius = 80
+  local w = Minimap.GetWidth and Minimap:GetWidth()
+  if type(w) == "number" and w > 0 then radius = w / 2 + 10 end
+  b:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
 end
 
 local mmButton, mmIcon
@@ -2362,10 +2366,71 @@ local function makeMinimap()
   b:SetScript("OnLeave", untip)
   placeMinimap(b)
   styleMinimap()
+  -- follow the minimap when it is resized or rebuilt by another addon
+  if Minimap.HookScript then pcall(Minimap.HookScript, Minimap, "OnSizeChanged", function() placeMinimap(b) end) end
+  if C_Timer and C_Timer.After then
+    C_Timer.After(2, function() placeMinimap(b) end)
+    C_Timer.After(8, function() placeMinimap(b) end)
+  end
+end
+
+---------------------------------------------------------------------------
+-- a page in the game's own Options > AddOns list
+---------------------------------------------------------------------------
+local function makeOptionsPanel()
+  local p = CreateFrame("Frame", "DalaranSharpAssistantOptions", UIParent)
+  p.name = "Dalaran Sharp Assistant"
+  p:Hide()
+  local crest = p:CreateTexture(nil, "ARTWORK")
+  crest:SetTexture(ICON)
+  crest:SetSize(72, 72)
+  crest:SetPoint("TOP", 0, -70)
+  local title = p:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
+  pcall(title.SetFont, title, STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 38, "")
+  title:SetPoint("TOP", crest, "BOTTOM", 0, -18)
+  title:SetText("Dalaran Sharp Assistant")
+  local ver = p:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  ver:SetPoint("TOP", title, "BOTTOM", 0, -12)
+  ver:SetText("Version: " .. tostring(A().version))
+  local how = p:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge")
+  how:SetPoint("TOP", ver, "BOTTOM", 0, -8)
+  how:SetText("Open the guild ledger with /dsa")
+  local open = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+  open:SetSize(360, 46)
+  open:SetPoint("TOP", how, "BOTTOM", 0, -24)
+  open:SetText("Open the Guild Ledger")
+  if open.GetFontString and open:GetFontString() then pcall(open:GetFontString().SetFont, open:GetFontString(), STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 20, "") end
+  open:SetScript("OnClick", function()
+    if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() and HideUIPanel then pcall(HideUIPanel, SettingsPanel) end
+    if InterfaceOptionsFrame and InterfaceOptionsFrame.IsShown and InterfaceOptionsFrame:IsShown() then pcall(InterfaceOptionsFrame.Hide, InterfaceOptionsFrame) end
+    UI.Show()
+  end)
+  local mm = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+  mm:SetSize(240, 26)
+  mm:SetPoint("TOP", open, "BOTTOM", 0, -16)
+  local function mmText() mm:SetText((DB().my and DB().my.mmHidden) and "Show the minimap button" or "Hide the minimap button") end
+  mm:SetScript("OnClick", function()
+    if not DB().my then return end
+    DB().my.mmHidden = (not DB().my.mmHidden) or nil
+    UI.Minimap()
+    mmText()
+  end)
+  p:SetScript("OnShow", mmText)
+  mmText()
+  local note = p:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+  note:SetPoint("TOP", mm, "BOTTOM", 0, -18)
+  note:SetText("For members of " .. tostring(A().guildName or "the guild") .. ". Everything else is inside the ledger.")
+  if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+    local cat = Settings.RegisterCanvasLayoutCategory(p, p.name)
+    Settings.RegisterAddOnCategory(cat)
+  elseif InterfaceOptions_AddCategory then
+    InterfaceOptions_AddCategory(p)
+  end
 end
 
 function UI.Init()
   if not DB().my then return end
   pcall(makeMinimap)
+  pcall(makeOptionsPanel)
   C_Timer.NewTicker(3, function() pcall(UI.Refresh) end)
 end
